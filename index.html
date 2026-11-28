@@ -268,6 +268,7 @@ function plot(c,pts,t0,t1,vmax,trig,mark){
     x.fillStyle=css('--ball');x.beginPath();x.arc(X(m[0]),Y(m[1]),5,0,7);x.fill()}
 }
 
+function buzz(p){try{navigator.vibrate&&navigator.vibrate(p)}catch(e){}}
 function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
 function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
 async function ipHash(){ // 同一個網路出口 IP 的裝置會算出同一個房間代號，用來自動配對
@@ -294,6 +295,7 @@ function castConnect(tid,onFail){
   peer.on('open',()=>{
     const c=peer.connect(tid,{reliable:true});
     c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);view('modes');send({t:'sport',sport:S.sport})});
+    c.on('data',d=>{if(!d)return;if(d.t==='cue')buzz(25);else if(d.t==='hit')buzz(d.q===2?90:d.q===1?60:35)});
     c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
   });
   peer.on('error',e=>onFail&&(e.type==='peer-unavailable'||!ok)?fail():cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
