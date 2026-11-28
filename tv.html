@@ -78,6 +78,7 @@ function onData(d){
   if(d.t==='live'){live=d.kmh;liveT=performance.now()}
   else if(d.t==='swing')swing(d);
   else if(d.t==='mode')setMode(d.m);
+  else if(d.t==='sport'&&SP[d.sport])sport=d.sport;
 }
 $('skip').onclick=()=>{ac();$('pair').style.display='none'};
 mkPeer();
@@ -88,6 +89,55 @@ function N(s,x,y,sz,col,al){g.font='700 '+sz+'px "Barlow Condensed","Arial Narro
 function rr(x,y,w,h,r,fill,stroke){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.strokeStyle=stroke;g.lineWidth=2;g.stroke()}}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
+
+/* ---------- 球場場景 ---------- */
+let sport='tennis';
+const SP={tennis:'網球',padel:'板式網球',pickle:'匹克球'};
+const cY=p=>230+470*p,cX=p=>170+430*p;
+function slice(p0,p1,a,b,col){g.beginPath();g.moveTo(640+a*cX(p0),cY(p0));g.lineTo(640+b*cX(p0),cY(p0));g.lineTo(640+b*cX(p1),cY(p1));g.lineTo(640+a*cX(p1),cY(p1));g.closePath();g.fillStyle=col;g.fill()}
+function ln(p0,a,p1,b,w){g.beginPath();g.moveTo(640+a*cX(p0),cY(p0));g.lineTo(640+b*cX(p1),cY(p1));g.lineWidth=w||3;g.strokeStyle='rgba(238,246,240,.85)';g.stroke()}
+function net(hgt,ext){
+  const y=cY(.5),x0=640-ext*cX(.5),x1=640+ext*cX(.5);
+  g.fillStyle='rgba(12,22,20,.72)';g.fillRect(x0,y-hgt,x1-x0,hgt);
+  g.strokeStyle='rgba(238,246,240,.18)';g.lineWidth=1;g.beginPath();
+  for(let x=x0;x<x1;x+=16){g.moveTo(x,y-hgt);g.lineTo(x,y)}g.stroke();
+  g.fillStyle='rgba(238,246,240,.95)';g.fillRect(x0,y-hgt-3,x1-x0,4);
+}
+function wall(side){
+  const h0=70,h1=240;g.beginPath();
+  g.moveTo(640+side*cX(0),cY(0));g.lineTo(640+side*cX(1),cY(1));
+  g.lineTo(640+side*cX(1),cY(1)-h1);g.lineTo(640+side*cX(0),cY(0)-h0);g.closePath();
+  g.fillStyle='rgba(170,215,255,.13)';g.fill();g.strokeStyle='rgba(205,232,255,.5)';g.lineWidth=2;g.stroke();
+}
+function drawCourt(){
+  const s=sport;
+  g.fillStyle=s==='padel'?'#0a2236':s==='pickle'?'#0e2d36':'#0c2b20';g.fillRect(0,0,W,H);
+  if(s==='tennis'){
+    slice(-.07,1.07,-1.2,1.2,'#2c7556');slice(0,1,-1,1,'#2f6fae');
+    ln(0,-1,0,1);ln(1,-1,1,1);ln(0,-1,1,-1);ln(0,1,1,1);ln(0,-.75,1,-.75);ln(0,.75,1,.75);
+    ln(.231,-.75,.231,.75);ln(.769,-.75,.769,.75);ln(.231,0,.769,0);
+    net(28,1.08);
+  }else if(s==='padel'){
+    slice(0,1,-1,1,'#2563a8');
+    ln(0,-1,0,1);ln(1,-1,1,1);ln(0,-1,1,-1);ln(0,1,1,1);
+    ln(.1525,-1,.1525,1);ln(.8475,-1,.8475,1);ln(.1525,0,.8475,0);
+    g.beginPath();g.rect(640-cX(0),cY(0)-70,2*cX(0),70);g.fillStyle='rgba(170,215,255,.13)';g.fill();g.strokeStyle='rgba(205,232,255,.5)';g.lineWidth=2;g.stroke();
+    wall(-1);wall(1);net(30,1.0);
+  }else{
+    slice(-.06,1.06,-1.3,1.3,'#1b4d5c');slice(0,1,-1,1,'#2d6fa8');
+    slice(.341,.659,-1,1,'#2f9a86');
+    ln(0,-1,0,1);ln(1,-1,1,1);ln(0,-1,1,-1);ln(0,1,1,1);
+    ln(.341,-1,.341,1);ln(.659,-1,.659,1);ln(0,0,.341,0);ln(.659,0,1,0);
+    net(22,1.06);
+  }
+}
+function bg(dim){drawCourt();g.fillStyle='rgba(7,26,19,'+dim+')';g.fillRect(0,0,W,H)}
+function ballShape(x,y,r){
+  const pk=sport==='pickle';
+  g.fillStyle=pk?'#f6e04a':BALL;g.beginPath();g.arc(x,y,r,0,6.283);g.fill();
+  if(pk){g.fillStyle='rgba(120,90,0,.55)';[[0,0],[.5,.2],[-.5,.25],[.15,-.5],[-.2,-.45],[.55,-.35],[-.58,-.2]].forEach(o=>{g.beginPath();g.arc(x+o[0]*r,y+o[1]*r,r*.12,0,6.283);g.fill()})}
+  else if(r>14){g.strokeStyle='rgba(255,255,255,.7)';g.lineWidth=Math.max(1.5,r*.07);g.beginPath();g.arc(x-r*.9,y,r*.95,-.7,.7);g.stroke();g.beginPath();g.arc(x+r*.9,y,r*.95,Math.PI-.7,Math.PI+.7);g.stroke()}
+}
 
 /* ---------- 狀態 ---------- */
 let mode='menu',G={},parts=[];
@@ -149,16 +199,13 @@ function updRally(dt){
   }
 }
 function drawRally(){
-  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
-  g.beginPath();g.moveTo(470,230);g.lineTo(810,230);g.lineTo(1240,700);g.lineTo(40,700);g.closePath();
-  g.fillStyle='#1f6a4d';g.fill();g.strokeStyle='rgba(238,246,240,.7)';g.lineWidth=3;g.stroke();
-  g.beginPath();g.moveTo(640,230);g.lineTo(640,700);g.moveTo(470+(40-470)*.42,427);g.lineTo(810+(1240-810)*.42,427);g.stroke();
+  drawCourt();
   const inb=G.ph==='in',zone=inb&&G.p>.915&&G.p<.985;
   g.beginPath();g.arc(G.nx,586,76,0,6.283);g.lineWidth=zone?8:4;g.strokeStyle=zone?BALL:'rgba(216,243,60,.45)';g.stroke();
   if(G.ph!=='wait'){
     const b=ballPos();
     g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.ellipse(b.x,b.y,b.r*1.1,b.r*.35,0,0,6.283);g.fill();
-    g.fillStyle=BALL;g.beginPath();g.arc(b.x,b.y-b.h-b.r,b.r,0,6.283);g.fill();
+    ballShape(b.x,b.y-b.h-b.r,b.r);
   }
   hud();
   if(G.kmh)T('上一球 '+Math.round(G.kmh)+' km/h',640,684,22,MUTE,'center',500);
@@ -166,6 +213,7 @@ function drawRally(){
   if(G.over)overBox('遊戲結束','分數 '+G.score,'最佳 '+G.best);
 }
 function hud(){
+  T(SP[sport],640,40,22,MUTE,'center',500);
   N(String(G.score),40,50,64,BALL);
   if(G.streak>1)T(G.streak+' 連擊',40,100,26,INK);
   if(G.lives!=null)T('♥'.repeat(Math.max(0,G.lives)),1240,50,34,'#ff8f7a','right');
@@ -189,7 +237,7 @@ function speedSwing(d){
   }
 }
 function drawSpeed(){
-  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  bg(.72);
   T('速度挑戰',40,50,34,INK);T('個人最佳 '+Math.round(G.best)+' km/h',1240,50,26,MUTE,'right',500);
   const l=G.last;
   if(l){
@@ -239,7 +287,7 @@ function updRh(dt,now){
   }
 }
 function drawRh(now){
-  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  bg(.78);
   const P=G.P,sx=640,ty=560,pulse=clamp(1-((now-G.T0)%P+P)%P/P*3,0,1);
   g.strokeStyle=LINE;g.lineWidth=2;g.beginPath();g.moveTo(sx,90);g.lineTo(sx,ty);g.stroke();
   g.beginPath();g.arc(sx,ty,80+pulse*10,0,6.283);g.lineWidth=5;g.strokeStyle=BALL;g.stroke();
@@ -267,9 +315,10 @@ function drawRh(now){
 
 /* ---------- 選單 ---------- */
 function drawMenu(){
-  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  bg(.6);
   T('揮拍對戰',640,120,76,INK,'center');
   T('把手機當球拍，在大螢幕上打球',640,190,28,MUTE,'center',500);
+  T('場地：'+SP[sport]+'（在手機選擇，或按 S 切換）',640,226,22,INK,'center',500);
   MENU.forEach((m,i)=>{
     const x=90+i*370,y=250;
     rr(x,y,340,300,22,PANEL,LINE);
@@ -290,6 +339,7 @@ addEventListener('keydown',e=>{
   if(e.key==='1')setMode('rally');else if(e.key==='2')setMode('speed');else if(e.key==='3')setMode('rhythm');
   else if(e.key==='Escape'||e.key==='m')setMode('menu');
   else if(e.key===' '){e.preventDefault();const k=60+Math.random()*60;swing({kmh:k,ball:k*1.2})}
+  else if(e.key==='s'){const k=Object.keys(SP);sport=k[(k.indexOf(sport)+1)%k.length]}
   else if(e.key==='f'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}
   else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&mode==='rhythm'){G.lat+=e.key==='ArrowRight'?10:-10;ls.set('lat',G.lat)}
 });

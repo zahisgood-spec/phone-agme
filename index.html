@@ -232,7 +232,7 @@ function castConnect(){
   let ok=false;
   peer.on('open',()=>{
     const c=peer.connect('swm-'+code,{reliable:true});
-    c.on('open',()=>{ok=true;conn=c;$('cc').textContent='中斷';cu('已連線到電視。')});
+    c.on('open',()=>{ok=true;conn=c;$('cc').textContent='中斷';cu('已連線到電視。');send({t:'sport',sport:S.sport})});
     c.on('close',()=>{if(conn===c){conn=null;$('cc').textContent='連線';cu('連線已中斷。',1)}});
   });
   peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
@@ -245,7 +245,7 @@ $('trig').oninput=e=>{S.trig=+e.target.value;$('trigv').textContent=S.trig+' km/
 $('rad').oninput=e=>{S.r=e.target.value/100;$('radv').textContent=e.target.value+' cm'};
 $('rally').onchange=e=>{S.rally=e.target.checked};
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{
-  S.sport=b.dataset.sp;
+  S.sport=b.dataset.sp;send({t:'sport',sport:S.sport});
   document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b));
 });
 </script>
