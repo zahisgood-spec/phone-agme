@@ -45,6 +45,12 @@ input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
 .status{margin:12px 2px 0;font-size:13px;color:var(--mute)}
 .status.warn{color:var(--warn)}
 .cast{margin-top:12px}
+#gate{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));overflow:auto}
+#gate .box{width:100%;max-width:420px;margin:0}
+#gate h2{margin:0 0 8px;font-size:26px}
+#gate p.d{margin:0 0 16px;color:var(--mute);font-size:15px}
+#gate .tvb{margin-top:36px}
+a.calb{display:block;text-align:center;text-decoration:none}
 .calb{width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
 .cast .line{display:flex;gap:8px;margin-top:8px}
 .cast input[type=text]{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 22px "Barlow Condensed",system-ui,sans-serif;letter-spacing:4px}
@@ -54,6 +60,19 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
 </style>
 </head>
 <body>
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt">
+  <div class="box cast">
+    <h2 id="gt">先連到電視或電腦</h2>
+    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。</p>
+    <label for="code" style="font-size:15px">電視上的代碼</label>
+    <div class="line">
+      <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="4 位數" autocomplete="off">
+      <button id="cc">連線</button>
+    </div>
+    <p class="status" id="cs">連線後才能開始量測。</p>
+    <a class="calb tvb" href="tv.html" target="_blank" rel="noopener">開啟 tv.html（電視或電腦端）</a>
+  </div>
+</div>
 <main>
   <h1>揮拍測速</h1>
   <p class="sub">像握球拍一樣握住手機，用手腕甩出去。</p>
@@ -97,12 +116,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
   </div>
   <div class="panel cast">
     <div class="set">
-      <label for="code">投放到電視或電腦<span id="cc2"></span></label>
-      <div class="line">
-        <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="電視上的代碼" autocomplete="off">
-        <button id="cc">連線</button>
-      </div>
-      <p class="status" id="cs">在電視或電腦開啟 tv.html，輸入畫面上的 4 位數代碼。</p>
+      <label>電視連線<span id="cst">未連線</span></label>
+      <button id="dc" class="calb">中斷連線</button>
+      <a class="calb" href="tv.html" target="_blank" rel="noopener" style="margin-top:8px">開啟 tv.html</a>
     </div>
     <div class="set">
       <label for="cal">瞄準方向<span id="av">--</span></label>
@@ -134,6 +150,7 @@ let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,la
 function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
 
 async function start(){
+  if(!conn||!conn.open){gate(true);cu('請先連線到電視或電腦。',1);return}
   try{
     if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){
       if(await DeviceMotionEvent.requestPermission()!=='granted'){msg('感測器權限被拒絕，請到瀏覽器設定開啟動作感測器。',1);return}
@@ -229,7 +246,7 @@ frame();
 function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
 function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
 function castConnect(){
-  if(conn){try{conn.close()}catch(e){}conn=null;$('cc').textContent='連線';cu('已中斷連線。');return}
+  if(conn&&conn.open)return;
   const code=$('code').value.trim();
   if(!/^\d{4}$/.test(code)){cu('請輸入電視畫面上的 4 位數代碼。',1);return}
   if(typeof Peer==='undefined'){cu('連線元件沒有載入，請確認網路。',1);return}
@@ -239,8 +256,8 @@ function castConnect(){
   let ok=false;
   peer.on('open',()=>{
     const c=peer.connect('swm-'+code,{reliable:true});
-    c.on('open',()=>{ok=true;conn=c;$('cc').textContent='中斷';cu('已連線到電視。');send({t:'sport',sport:S.sport})});
-    c.on('close',()=>{if(conn===c){conn=null;$('cc').textContent='連線';cu('連線已中斷。',1)}});
+    c.on('open',()=>{ok=true;conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);send({t:'sport',sport:S.sport})});
+    c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
   });
   peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
   setTimeout(()=>{if(!ok)cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)},12000);
@@ -259,7 +276,11 @@ function onO(e){
   if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
 }
 $('cal').onclick=()=>{cen=null;msg(on?'已校正，目前方向是中心。':'請先按「開始量測」，再校正。',!on)};
+function gate(show){$('gate').style.display=show?'flex':'none';document.querySelector('main').inert=show}
 $('cc').onclick=castConnect;
+$('code').addEventListener('keydown',e=>{if(e.key==='Enter')castConnect()});
+$('dc').onclick=()=>{const c=conn;conn=null;try{c&&c.close()}catch(e){}$('cst').textContent='未連線';if(on)stop();cu('已中斷連線。');gate(true)};
+gate(true);
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send({t:'mode',m:b.dataset.m}));
 {const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}}
 $('trig').oninput=e=>{S.trig=+e.target.value;$('trigv').textContent=S.trig+' km/h'};
