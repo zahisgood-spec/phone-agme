@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>揮拍測速</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
 <style>
@@ -43,6 +44,11 @@ input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
 .hist span{padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-size:14px}
 .status{margin:12px 2px 0;font-size:13px;color:var(--mute)}
 .status.warn{color:var(--warn)}
+.cast{margin-top:12px}
+.cast .line{display:flex;gap:8px;margin-top:8px}
+.cast input[type=text]{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 22px "Barlow Condensed",system-ui,sans-serif;letter-spacing:4px}
+.cast .line button{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--ball);color:var(--on-ball);font-weight:700}
+.cast .modes button{background:transparent;color:var(--ink);font-weight:500;font-size:14px;padding:9px 2px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
 </style>
 </head>
@@ -88,6 +94,25 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
       <input id="rally" type="checkbox">
     </div>
   </div>
+  <div class="panel cast">
+    <div class="set">
+      <label for="code">投放到電視或電腦<span id="cc2"></span></label>
+      <div class="line">
+        <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="電視上的代碼" autocomplete="off">
+        <button id="cc">連線</button>
+      </div>
+      <p class="status" id="cs">在電視或電腦開啟 tv.html，輸入畫面上的 4 位數代碼。</p>
+    </div>
+    <div class="set">
+      <label id="ml">選擇遊戲（連線後可用）</label>
+      <div class="seg modes" role="group" aria-labelledby="ml">
+        <button data-m="rally">對打</button>
+        <button data-m="speed">速度</button>
+        <button data-m="rhythm">節奏</button>
+        <button data-m="menu">選單</button>
+      </div>
+    </div>
+  </div>
   <p class="status" id="msg">按「開始量測」後，揮一下試試。</p>
 </main>
 
@@ -96,6 +121,7 @@ const $=id=>document.getElementById(id);
 const S={r:.85,trig:35,sport:'tennis',rally:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
+let conn=null,peer=null,lastLive=0;
 let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
 
 function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
@@ -130,6 +156,7 @@ function onM(e){
   lastT=t;
   const dps=Math.hypot(r.alpha,r.beta,r.gamma);
   const v=dps*Math.PI/180*S.r;cur=v;
+  if(conn&&t-lastLive>50){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)})}
   buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
   const trig=S.trig/3.6;
   if(!swinging&&v<trig*.3)riseT=t;
@@ -144,7 +171,7 @@ function onM(e){
 function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
-  hist.unshift({kmh,sat});if(hist.length>6)hist.pop();
+  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat});if(hist.length>6)hist.pop();
   if(!S.rally)hit(Math.min(1,kmh/130));
   const g=sat?'≥':'';
   $('peak').textContent=g+Math.round(kmh);
@@ -192,6 +219,28 @@ function frame(){
 }
 frame();
 
+function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
+function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
+function castConnect(){
+  if(conn){try{conn.close()}catch(e){}conn=null;$('cc').textContent='連線';cu('已中斷連線。');return}
+  const code=$('code').value.trim();
+  if(!/^\d{4}$/.test(code)){cu('請輸入電視畫面上的 4 位數代碼。',1);return}
+  if(typeof Peer==='undefined'){cu('連線元件沒有載入，請確認網路。',1);return}
+  cu('連線中⋯');
+  try{peer&&peer.destroy()}catch(e){}
+  peer=new Peer();
+  let ok=false;
+  peer.on('open',()=>{
+    const c=peer.connect('swm-'+code,{reliable:true});
+    c.on('open',()=>{ok=true;conn=c;$('cc').textContent='中斷';cu('已連線到電視。')});
+    c.on('close',()=>{if(conn===c){conn=null;$('cc').textContent='連線';cu('連線已中斷。',1)}});
+  });
+  peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
+  setTimeout(()=>{if(!ok)cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)},12000);
+}
+$('cc').onclick=castConnect;
+document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send({t:'mode',m:b.dataset.m}));
+{const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}}
 $('trig').oninput=e=>{S.trig=+e.target.value;$('trigv').textContent=S.trig+' km/h'};
 $('rad').oninput=e=>{S.r=e.target.value/100;$('radv').textContent=e.target.value+' cm'};
 $('rally').onchange=e=>{S.rally=e.target.checked};

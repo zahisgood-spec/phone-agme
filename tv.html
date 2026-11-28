@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>揮拍對戰・電視端</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{color-scheme:dark;--ink:#eef6f0;--mute:#93b8a7;--ball:#d8f33c;--line:#2d5c4b}
+html,body{margin:0;height:100%;background:#071a13;overflow:hidden;color:var(--ink);font:400 18px/1.5 "Noto Sans TC",system-ui,sans-serif}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;display:block}
+#pair{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(7,26,19,.95);z-index:2;padding:20px}
+.card{max-width:640px;width:100%;background:#12392d;border:1px solid var(--line);border-radius:22px;padding:28px 32px}
+h1{margin:0 0 6px;font-size:32px}
+.card p{margin:0 0 16px;color:var(--mute)}
+.pc{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+#qr{background:#eef6f0;padding:10px;border-radius:12px;min-width:160px;min-height:160px}
+.code{font:700 96px/1 "Barlow Condensed","Arial Narrow",sans-serif;color:var(--ball);letter-spacing:6px}
+.url{margin-top:8px;font-size:14px;color:var(--mute);word-break:break-all;max-width:320px}
+#pst{margin:6px 0 16px;font-size:15px}
+button{font:inherit;cursor:pointer;padding:12px 20px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+button:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+</style>
+</head>
+<body>
+<canvas id="c" width="1280" height="720" aria-label="遊戲畫面"></canvas>
+<div id="pair"><div class="card">
+  <h1>揮拍對戰</h1>
+  <p>用手機的 Chrome 掃描 QR code，或打開下方網址後輸入代碼。</p>
+  <div class="pc"><div id="qr"></div><div><div class="code" id="code">----</div><div class="url" id="url"></div></div></div>
+  <p id="pst">正在建立連線⋯</p>
+  <button id="skip">先進入選單（空白鍵可模擬揮拍）</button>
+</div></div>
+
+<script>
+const $=id=>document.getElementById(id);
+const W=1280,H=720,cv=$('c'),g=cv.getContext('2d');
+const BALL='#d8f33c',INK='#eef6f0',MUTE='#93b8a7',LINE='#2d5c4b',PANEL='#12392d';
+
+/* ---------- 聲音與存檔 ---------- */
+let AC;
+function ac(){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}return AC}
+function tone(f,d,v,type){const a=AC;if(!a||a.state!=='running')return;const t=a.currentTime,o=a.createOscillator(),n=a.createGain();o.type=type||'sine';o.frequency.value=f;n.gain.setValueAtTime(v||.2,t);n.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(n).connect(a.destination);o.start(t);o.stop(t+d+.02)}
+const ls={get(k,d){try{return +localStorage.getItem(k)||d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+
+/* ---------- 連線（WebRTC，經 PeerJS） ---------- */
+let peer,conn=null,linked=false,live=0,liveT=0,code='';
+function mkPeer(){
+  try{peer&&peer.destroy()}catch(e){}
+  if(typeof Peer==='undefined'){$('pst').textContent='連線元件沒有載入，請確認網路。';return}
+  code=String(Math.floor(1000+Math.random()*9000));
+  peer=new Peer('swm-'+code);
+  peer.on('open',()=>{
+    $('code').textContent=code;
+    const url=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'index.html?c='+code;
+    $('url').textContent=url;$('qr').innerHTML='';
+    try{new QRCode($('qr'),{text:url,width:160,height:160})}catch(e){}
+    $('pst').textContent='等待手機連線⋯';
+  });
+  peer.on('connection',cn=>{
+    if(conn&&conn.open)try{conn.close()}catch(e){}
+    conn=cn;
+    cn.on('open',()=>{linked=true;$('pair').style.display='none'});
+    cn.on('data',onData);
+    cn.on('close',()=>{linked=false;$('pst').textContent='手機已中斷，請重新連線。';$('pair').style.display='flex'});
+  });
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(e){}});
+  peer.on('error',e=>{
+    if(e.type==='unavailable-id')mkPeer();
+    else $('pst').textContent='連線服務異常（'+e.type+'），請重新整理頁面。';
+  });
+}
+function onData(d){
+  if(!d)return;
+  if(d.t==='live'){live=d.kmh;liveT=performance.now()}
+  else if(d.t==='swing')swing(d);
+  else if(d.t==='mode')setMode(d.m);
+}
+$('skip').onclick=()=>{ac();$('pair').style.display='none'};
+mkPeer();
+
+/* ---------- 繪圖小工具 ---------- */
+function T(s,x,y,sz,col,al,w){g.font=(w||700)+' '+sz+'px "Noto Sans TC","Barlow Condensed",system-ui,sans-serif';g.fillStyle=col||INK;g.textAlign=al||'left';g.textBaseline='middle';g.fillText(s,x,y)}
+function N(s,x,y,sz,col,al){g.font='700 '+sz+'px "Barlow Condensed","Arial Narrow",system-ui,sans-serif';g.fillStyle=col||INK;g.textAlign=al||'left';g.textBaseline='middle';g.fillText(s,x,y)}
+function rr(x,y,w,h,r,fill,stroke){g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.strokeStyle=stroke;g.lineWidth=2;g.stroke()}}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+
+/* ---------- 狀態 ---------- */
+let mode='menu',G={},parts=[];
+const MENU=[
+  {id:'rally',n:'對打',d:['球進入圓圈時揮拍','揮得準、揮得快，分數越高']},
+  {id:'speed',n:'速度挑戰',d:['連揮 5 次','比誰的拍頭速度最快']},
+  {id:'rhythm',n:'節奏揮拍',d:['跟著節拍揮拍','抓準每一拍，連擊加分']}
+];
+function setMode(m){
+  mode=m;parts=[];
+  if(m==='rally')initRally();else if(m==='speed')initSpeed();else if(m==='rhythm')initRh();
+}
+function say(t){G.txt=t;G.txtT=1}
+function burst(x,y,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=80+Math.random()*260;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,l:.6})}}
+
+function swing(d){
+  ac();
+  if(mode==='rally')rallySwing(d);
+  else if(mode==='speed')speedSwing(d);
+  else if(mode==='rhythm')rhythmSwing(d);
+}
+
+/* ---------- 對打 ---------- */
+function initRally(){G={score:0,lives:3,streak:0,dur:2.2,ph:'wait',t:.9,p:0,fx:640,nx:640,txt:'',txtT:0,over:false,best:ls.get('rb',0),kmh:0,ret:{dur:.8}}}
+function serve(){G.ph='in';G.p=0;G.fx=640+(Math.random()*2-1)*50;G.nx=640+(Math.random()*2-1)*190}
+function rallySwing(d){
+  if(G.over){initRally();return}
+  if(G.ph!=='in')return;
+  const p=G.p;
+  if(p<.78){say('太早');tone(200,.08,.1);return}
+  const dev=p-.95,q=Math.abs(dev)<.035?2:Math.abs(dev)<.1?1:0;
+  G.streak++;
+  const mult=1+Math.floor(G.streak/5)*.5;
+  const pts=Math.round(([5,15,30][q]+d.kmh/10)*mult);
+  G.score+=pts;G.kmh=d.ball||d.kmh;
+  G.fx=640+clamp(dev*2200,-260,260);
+  G.ret={dur:Math.max(.5,1.1-d.kmh/220)};
+  G.ph='out';
+  G.dur=Math.max(1,G.dur-.05);
+  say(['勉強','好球','完美！'][q]+' +'+pts);
+  tone([520,660,880][q],.14,.25,'triangle');
+  const b=ballPos();burst(b.x,b.y-b.h-b.r,[8,16,28][q]);
+}
+function ballPos(){const p=G.p,r=8+46*p;return{x:lerp(G.fx,G.nx,p),y:230+410*p,r,h:Math.sin(clamp(p,0,1)*Math.PI)*90*(.3+p)}}
+function updRally(dt){
+  if(G.txtT>0)G.txtT-=dt*1.2;
+  if(G.over)return;
+  if(G.ph==='wait'){G.t-=dt;if(G.t<=0)serve()}
+  else if(G.ph==='in'){
+    G.p+=dt/G.dur;
+    if(G.p>1.1){
+      G.lives--;G.streak=0;tone(110,.35,.25,'sawtooth');
+      if(G.lives<=0){G.over=true;if(G.score>G.best){G.best=G.score;ls.set('rb',G.best)}say('遊戲結束')}
+      else{say('漏接');G.ph='wait';G.t=.9}
+    }
+  }else if(G.ph==='out'){
+    G.p-=dt/G.ret.dur;
+    if(G.p<=0){G.p=0;G.ph='wait';G.t=.5;tone(330,.08,.12)}
+  }
+}
+function drawRally(){
+  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  g.beginPath();g.moveTo(470,230);g.lineTo(810,230);g.lineTo(1240,700);g.lineTo(40,700);g.closePath();
+  g.fillStyle='#1f6a4d';g.fill();g.strokeStyle='rgba(238,246,240,.7)';g.lineWidth=3;g.stroke();
+  g.beginPath();g.moveTo(640,230);g.lineTo(640,700);g.moveTo(470+(40-470)*.42,427);g.lineTo(810+(1240-810)*.42,427);g.stroke();
+  const inb=G.ph==='in',zone=inb&&G.p>.915&&G.p<.985;
+  g.beginPath();g.arc(G.nx,586,76,0,6.283);g.lineWidth=zone?8:4;g.strokeStyle=zone?BALL:'rgba(216,243,60,.45)';g.stroke();
+  if(G.ph!=='wait'){
+    const b=ballPos();
+    g.fillStyle='rgba(0,0,0,.35)';g.beginPath();g.ellipse(b.x,b.y,b.r*1.1,b.r*.35,0,0,6.283);g.fill();
+    g.fillStyle=BALL;g.beginPath();g.arc(b.x,b.y-b.h-b.r,b.r,0,6.283);g.fill();
+  }
+  hud();
+  if(G.kmh)T('上一球 '+Math.round(G.kmh)+' km/h',640,684,22,MUTE,'center',500);
+  if(G.txtT>0){g.globalAlpha=clamp(G.txtT,0,1);T(G.txt,640,330,64,INK,'center');g.globalAlpha=1}
+  if(G.over)overBox('遊戲結束','分數 '+G.score,'最佳 '+G.best);
+}
+function hud(){
+  N(String(G.score),40,50,64,BALL);
+  if(G.streak>1)T(G.streak+' 連擊',40,100,26,INK);
+  if(G.lives!=null)T('♥'.repeat(Math.max(0,G.lives)),1240,50,34,'#ff8f7a','right');
+}
+function overBox(a,b,c){
+  rr(340,190,600,340,26,'rgba(7,26,19,.93)',LINE);
+  T(a,640,255,48,INK,'center');N(b,640,350,96,BALL,'center');T(c,640,430,28,MUTE,'center',500);
+  T('揮一下再來一次　Esc 回選單',640,490,22,INK,'center',500);
+}
+
+/* ---------- 速度挑戰 ---------- */
+function initSpeed(){G={list:[],done:false,best:ls.get('sb',0),last:null,flash:0,newBest:false}}
+function speedSwing(d){
+  if(G.done){initSpeed();return}
+  G.list.push(d);G.last=d;G.flash=1;tone(600+G.list.length*80,.15,.25,'triangle');burst(640,330,16);
+  if(G.list.length>=5){
+    G.done=true;
+    const top=Math.max(...G.list.map(s=>s.kmh));
+    if(top>G.best){G.best=top;G.newBest=true;ls.set('sb',Math.round(top))}
+    tone(988,.4,.25,'triangle');
+  }
+}
+function drawSpeed(){
+  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  T('速度挑戰',40,50,34,INK);T('個人最佳 '+Math.round(G.best)+' km/h',1240,50,26,MUTE,'right',500);
+  const l=G.last;
+  if(l){
+    g.globalAlpha=.6+.4*clamp(G.flash,0,1);
+    N((l.sat?'≥':'')+Math.round(l.kmh),640,300,230,BALL,'center');g.globalAlpha=1;
+    T('km/h　拍頭速度（估算）',640,420,28,MUTE,'center',500);
+    T('球速約 '+(l.sat?'≥':'')+Math.round(l.ball||l.kmh*1.2)+' km/h',640,466,30,INK,'center',500);
+  }else{T('揮一下！',640,320,96,INK,'center');T('連揮 5 次，比拍頭速度',640,410,28,MUTE,'center',500)}
+  for(let i=0;i<5;i++){
+    const x=640+(i-2)*150,s=G.list[i];
+    g.beginPath();g.arc(x,590,52,0,6.283);g.lineWidth=3;g.strokeStyle=s?BALL:LINE;g.stroke();
+    if(s)N(String(Math.round(s.kmh)),x,592,44,INK,'center');
+  }
+  if(G.done){
+    const avg=G.list.reduce((a,s)=>a+s.kmh,0)/5,top=Math.max(...G.list.map(s=>s.kmh));
+    rr(340,160,600,400,26,'rgba(7,26,19,.95)',LINE);
+    T(G.newBest?'新紀錄！':'完成',640,225,44,INK,'center');
+    T('最快',640,290,24,MUTE,'center',500);N(Math.round(top)+'',640,360,120,BALL,'center');
+    T('平均 '+Math.round(avg)+' km/h',640,440,28,INK,'center',500);
+    T('揮一下再來一次　Esc 回選單',640,500,22,MUTE,'center',500);
+  }
+}
+
+/* ---------- 節奏揮拍 ---------- */
+function initRh(){
+  const P=667,T0=performance.now()+3500,N_=24,beats=[];
+  for(let i=0;i<N_;i++)beats.push({t:T0+i*P,c:false,r:'',fl:0});
+  G={P,T0,beats,score:0,combo:0,maxc:0,done:false,txt:'',txtT:0,lat:ls.get('lat',0),tick:-2,best:ls.get('hb',0)};
+}
+function rhythmSwing(d){
+  if(G.done){initRh();return}
+  const t=performance.now()-G.lat;let k=-1,bd=G.P*.45;
+  G.beats.forEach((b,i)=>{const e=Math.abs(t-b.t);if(!b.c&&e<bd){bd=e;k=i}});
+  if(k<0)return;
+  const b=G.beats[k],q=bd<80?2:bd<160?1:0;
+  b.c=true;b.r=['ok','good','perfect'][q];b.fl=1;G.combo++;G.maxc=Math.max(G.maxc,G.combo);
+  G.score+=Math.round([25,60,100][q]*(1+Math.min(G.combo,20)*.05));
+  say(['OK','好','完美'][q]);tone([520,700,940][q],.12,.25,'triangle');burst(640,560,[6,12,20][q]);
+}
+function updRh(dt,now){
+  if(G.txtT>0)G.txtT-=dt*1.5;
+  if(G.done)return;
+  while(G.tick<G.beats.length&&now>=G.T0+G.tick*G.P){if(G.tick>=-2)tone(G.tick<0?600:1000,.05,.08,'square');G.tick++}
+  G.beats.forEach(b=>{if(b.fl>0)b.fl-=dt*3;if(!b.c&&now>b.t+170+G.lat){b.c=true;b.r='miss';G.combo=0;say('MISS');tone(120,.2,.15,'sawtooth')}});
+  if(now>G.beats[G.beats.length-1].t+900){
+    G.done=true;if(G.score>G.best){G.best=G.score;ls.set('hb',G.best)}
+  }
+}
+function drawRh(now){
+  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  const P=G.P,sx=640,ty=560,pulse=clamp(1-((now-G.T0)%P+P)%P/P*3,0,1);
+  g.strokeStyle=LINE;g.lineWidth=2;g.beginPath();g.moveTo(sx,90);g.lineTo(sx,ty);g.stroke();
+  g.beginPath();g.arc(sx,ty,80+pulse*10,0,6.283);g.lineWidth=5;g.strokeStyle=BALL;g.stroke();
+  G.beats.forEach(b=>{
+    const dt=b.t-now;
+    if(dt<-260||dt>2*P)return;
+    const y=ty-(dt/(2*P))*470;
+    if(b.c&&b.r!=='miss'){if(b.fl>0){g.globalAlpha=b.fl;g.beginPath();g.arc(sx,ty,80+(1-b.fl)*50,0,6.283);g.fillStyle=BALL;g.fill();g.globalAlpha=1}return}
+    g.globalAlpha=b.r==='miss'?.3:1;g.beginPath();g.arc(sx,y,38,0,6.283);g.fillStyle=b.r==='miss'?'#ff8f7a':BALL;g.fill();g.globalAlpha=1;
+  });
+  N(String(G.score),40,50,64,BALL);
+  if(G.combo>1)T(G.combo+' 連擊',40,100,26,INK);
+  T('延遲補償 '+(G.lat>=0?'+':'')+G.lat+' ms（← → 調整）',1240,50,20,MUTE,'right',500);
+  if(now<G.T0)N(String(Math.max(1,Math.ceil((G.T0-now)/1000))),sx,300,140,INK,'center');
+  if(G.txtT>0){g.globalAlpha=clamp(G.txtT,0,1);T(G.txt,sx+260,ty,48,INK,'left');g.globalAlpha=1}
+  if(G.done){
+    const hit=G.beats.filter(b=>b.r&&b.r!=='miss').length;
+    rr(340,170,600,380,26,'rgba(7,26,19,.95)',LINE);
+    T('完成',640,235,44,INK,'center');N(String(G.score),640,340,110,BALL,'center');
+    T('命中 '+hit+' / '+G.beats.length+'　最高連擊 '+G.maxc,640,425,26,INK,'center',500);
+    T('最佳 '+G.best,640,468,24,MUTE,'center',500);
+    T('揮一下再來一次　Esc 回選單',640,512,22,MUTE,'center',500);
+  }
+}
+
+/* ---------- 選單 ---------- */
+function drawMenu(){
+  g.fillStyle='#0c2b20';g.fillRect(0,0,W,H);
+  T('揮拍對戰',640,120,76,INK,'center');
+  T('把手機當球拍，在大螢幕上打球',640,190,28,MUTE,'center',500);
+  MENU.forEach((m,i)=>{
+    const x=90+i*370,y=250;
+    rr(x,y,340,300,22,PANEL,LINE);
+    T(m.n,x+32,y+62,44,BALL);
+    m.d.forEach((s,j)=>T(s,x+32,y+140+j*40,24,INK,'left',500));
+    T('按 '+(i+1)+'，或點一下',x+32,y+252,20,MUTE,'left',500);
+  });
+  T('手機畫面上的按鈕也能選遊戲。沒有手機時，空白鍵可模擬揮拍。',640,640,22,MUTE,'center',500);
+}
+cv.addEventListener('pointerdown',e=>{
+  ac();if(mode!=='menu')return;
+  const s=Math.min(innerWidth/W,innerHeight/H),ox=(innerWidth-W*s)/2,oy=(innerHeight-H*s)/2;
+  const x=(e.clientX-ox)/s,y=(e.clientY-oy)/s;
+  MENU.forEach((m,i)=>{const bx=90+i*370;if(x>bx&&x<bx+340&&y>250&&y<550)setMode(m.id)});
+});
+addEventListener('keydown',e=>{
+  ac();
+  if(e.key==='1')setMode('rally');else if(e.key==='2')setMode('speed');else if(e.key==='3')setMode('rhythm');
+  else if(e.key==='Escape'||e.key==='m')setMode('menu');
+  else if(e.key===' '){e.preventDefault();const k=60+Math.random()*60;swing({kmh:k,ball:k*1.2})}
+  else if(e.key==='f'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}
+  else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&mode==='rhythm'){G.lat+=e.key==='ArrowRight'?10:-10;ls.set('lat',G.lat)}
+});
+
+/* ---------- 主迴圈 ---------- */
+let prev=performance.now();
+function loop(now){
+  const dt=Math.min(.05,(now-prev)/1000);prev=now;
+  if(mode==='rally'){updRally(dt);drawRally()}
+  else if(mode==='speed'){if(G.flash>0)G.flash-=dt*2;drawSpeed()}
+  else if(mode==='rhythm'){updRh(dt,now);drawRh(now)}
+  else drawMenu();
+  parts=parts.filter(p=>(p.l-=dt)>0);
+  parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=500*dt;g.globalAlpha=clamp(p.l*2,0,1);g.fillStyle=BALL;g.fillRect(p.x,p.y,6,6)});
+  g.globalAlpha=1;
+  // 狀態列
+  const lv=now-liveT<400?live:0;
+  g.fillStyle=linked?BALL:LINE;g.beginPath();g.arc(1160,692,7,0,6.283);g.fill();
+  T(linked?'手機已連線':'未連線',1240,692,18,MUTE,'right',500);
+  if(linked){g.fillStyle=LINE;g.fillRect(40,700,200,8);g.fillStyle=BALL;g.fillRect(40,700,clamp(lv/150,0,1)*200,8);T(Math.round(lv)+' km/h',250,704,16,MUTE,'left',500)}
+  if(!AC||AC.state!=='running')T('點一下畫面或按任一鍵，啟用聲音',640,26,18,'#ffa564','center',500);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
