@@ -121,9 +121,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
       <a class="calb" href="tv.html" target="_blank" rel="noopener" style="margin-top:8px">開啟 tv.html</a>
     </div>
     <div class="set">
-      <label for="cal">瞄準方向<span id="av">--</span></label>
-      <button id="cal" class="calb">校正中心</button>
-      <p class="status">握拍姿勢，手機頂端朝向球網，按下校正。揮拍時，球會飛向手機頂端指的方向。</p>
+      <label for="cal">三步校準<span id="av">--</span></label>
+      <button id="cal" class="calb">① 確立正前方</button>
+      <p class="status" id="calt">先按「開始量測」。① 手機頂端指向電視後按下；② 擺正拍引拍姿勢，按下後定格 1 秒；③ 反拍同理。</p>
     </div>
     <div class="set">
       <label id="ml">選擇遊戲（連線後可用）</label>
@@ -144,7 +144,8 @@ const S={r:.85,trig:35,sport:'tennis',rally:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
 let conn=null,peer=null,lastLive=0;
-let aim={y:0,p:0},pAim={y:0,p:0},cen=null,lastAim=0,lastAv=0;
+let aim={y:0,p:0},pAim={y:0,p:0,b:0,g:0},cen=null,lastAim=0,lastAv=0;
+let cal={fh:null,bh:null},calStep=0,lastO={b:0,g:0,yaw:0,pit:0},ob=[],accMax=0,holding=false;
 let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
 
 function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
@@ -178,16 +179,17 @@ function onM(e){
   const t=performance.now();
   if(lastT){const d=t-lastT;if(d>0&&d<200)hz=hz?hz*.92+(1000/d)*.08:1000/d}
   lastT=t;
+  const ac_=e.acceleration;if(ac_&&ac_.y!=null)accMax=Math.max(accMax,ac_.y); // 朝手機頂端（前方）的線性加速度
   const dps=Math.hypot(r.alpha,r.beta,r.gamma);
   const v=dps*Math.PI/180*S.r;cur=v;
   if(conn&&t-lastLive>50){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)})}
   buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
   const trig=S.trig/3.6;
-  if(!swinging&&v<trig*.3)riseT=t;
+  if(!swinging&&v<trig*.3){riseT=t;accMax=0}
   if(v>trig){
-    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p}}if(dps>=SAT)satHit=true;
+    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g}}if(dps>=SAT)satHit=true;
   }else if(swinging&&v<peak*.7){
-    if(t-lastHit>400){lastHit=t;fire(peak,satHit)}
+    if(t-lastHit>400&&(accMax>1.5||accMax===0)){lastHit=t;fire(peak,satHit)}
     swinging=false;peak=0;satHit=false;
   }
 }
@@ -195,7 +197,8 @@ function onM(e){
 function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
-  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(pAim.y),pi:Math.round(pAim.p)});if(hist.length>6)hist.pop();
+  const side=pickSide(),ro=rollAt(side);
+  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(pAim.y),pi:Math.round(pAim.p),ro:Math.round(ro),sd:side,w:+(p/S.r).toFixed(1)});if(hist.length>6)hist.pop();
   if(!S.rally)hit(Math.min(1,kmh/130));
   const g=sat?'≥':'';
   $('peak').textContent=g+Math.round(kmh);
@@ -268,6 +271,7 @@ function onO(e){
   // 手機頂端（長邊方向）在世界座標中的指向
   const dx=-Math.sin(a)*Math.cos(b),dy=Math.cos(a)*Math.cos(b),dz=Math.sin(b);
   const yaw=Math.atan2(dx,dy)*180/Math.PI,pit=Math.asin(Math.max(-1,Math.min(1,dz)))*180/Math.PI;
+  lastO={b:e.beta,g:e.gamma||0,yaw,pit};const tt=performance.now();ob.push([tt,e.beta,e.gamma||0]);while(ob.length&&tt-ob[0][0]>1500)ob.shift();
   if(!cen)cen={y:yaw,p:pit};
   let d=yaw-cen.y;d=((d+540)%360)-180;
   aim={y:d,p:pit-cen.p};
@@ -275,7 +279,30 @@ function onO(e){
   if(conn&&t-lastAim>40){lastAim=t;send({t:'aim',y:Math.round(aim.y),p:Math.round(aim.p)})}
   if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
 }
-$('cal').onclick=()=>{cen=null;msg(on?'已校正，目前方向是中心。':'請先按「開始量測」，再校正。',!on)};
+const CT=['① 確立正前方','② 記錄正拍姿勢','③ 記錄反拍姿勢','重新校準'];
+function pickSide(){
+  if(!cal.fh||!cal.bh)return null;
+  let s=ob.find(x=>x[0]>=riseT)||ob[ob.length-1];if(!s)return null;
+  const d=c=>Math.hypot(s[1]-c.b,s[2]-c.g);
+  return d(cal.fh)<=d(cal.bh)?'fh':'bh';
+}
+function rollAt(side){ // 拍面翻轉角（相對引拍姿勢），正值＝上旋，負值＝切球
+  const c=side&&cal[side];if(!c)return pAim.g;
+  return (pAim.g-c.g)*(side==='bh'?-1:1);
+}
+$('cal').onclick=()=>{
+  const t=$('calt'),b=$('cal');
+  if(!on){msg('請先按「開始量測」，再校準。',1);return}
+  if(holding)return;
+  if(calStep===0||calStep===3){cen={y:lastO.yaw,p:lastO.pit};cal={fh:null,bh:null};calStep=1;b.textContent=CT[1];t.textContent='① 完成：目前方向是球網正前方 0°。② 擺出正拍引拍姿勢，按下後定格 1 秒。';return}
+  holding=true;const key=calStep===1?'fh':'bh',t0=performance.now();b.textContent='定格中⋯';
+  setTimeout(()=>{
+    const seg=ob.filter(x=>x[0]>=t0),n=seg.length||1;
+    cal[key]=seg.length?{b:seg.reduce((a,x)=>a+x[1],0)/n,g:seg.reduce((a,x)=>a+x[2],0)/n}:{b:lastO.b,g:lastO.g};
+    holding=false;calStep++;b.textContent=CT[calStep];
+    t.textContent=calStep===2?'② 完成。③ 擺出反拍引拍姿勢，按下後定格 1 秒。':'校準完成，系統會自動判斷正拍或反拍。';
+  },1000);
+};
 function gate(show){$('gate').style.display=show?'flex':'none';document.querySelector('main').inert=show}
 $('cc').onclick=castConnect;
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')castConnect()});
