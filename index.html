@@ -30,6 +30,7 @@ input{font:inherit;font-size:28px;text-align:center;letter-spacing:.3em;width:8e
   <h1>光劍</h1>
   <p id="pmsg">先在電視開啟 tv.html，掃描 QR code 或輸入代碼，再按啟動並直立握住手機。</p>
   <input id="codein" type="text" inputmode="numeric" maxlength="4" placeholder="----" autocomplete="off">
+  <p id="ang"></p>
   <button id="go">啟動光劍</button>
   <button id="cal" hidden>校正（握直後按）</button>
 </div>
@@ -41,12 +42,15 @@ const $=s=>document.querySelector(s), clamp=(v,a=-1,b=1)=>Math.max(a,Math.min(b,
 function phoneMode(){
   let code=new URLSearchParams(location.search).get('c')||''; const say=t=>$('#pmsg').textContent=t;
   if(/^\d{4}$/.test(code)) $('#codein').hidden=true;
-  let room,g=0,b=90,g0=0,b0=90,lg=0,lb=0,got=false,ac,hum,humG;
+  let room,got=false,ac,hum,humG,w=0,fwd=null,last=null,lastSend=0,lastShow=0;
+  const D=Math.PI/180, LIM=50*D;
   $('#go').onclick=async()=>{
     if(!/^\d{4}$/.test(code)) code=$('#codein').value.trim();
     if(!/^\d{4}$/.test(code)){ say('請輸入電視上的 4 位數代碼'); return; }
-    try{ const D=window.DeviceOrientationEvent;
-      if(D&&D.requestPermission){ const r=await D.requestPermission(); if(r!=='granted'){say('請允許動作與方向感測');return;} }
+    try{ const DE=window.DeviceOrientationEvent;
+      if(DE&&DE.requestPermission){ const r=await DE.requestPermission(); if(r!=='granted'){say('請允許動作與方向感測');return;} }
+      const DM=window.DeviceMotionEvent;
+      if(DM&&DM.requestPermission){ await DM.requestPermission(); }
     }catch(e){}
     say('連線中…');
     try{
@@ -59,18 +63,41 @@ function phoneMode(){
       room.on('close',()=>say('與電視連線中斷，請重新整理頁面再試一次。'));
     }catch(e){ say('無法連線，請確認電視端已開啟、代碼正確。'); return; }
     initAudio();
-    addEventListener('deviceorientation',e=>{ if(e.gamma==null)return; got=true; g=e.gamma; b=e.beta; });
+    addEventListener('deviceorientation',onOri);
+    addEventListener('devicemotion',e=>{ const r=e.rotationRate; if(r) w=Math.hypot(r.alpha||0,r.beta||0,r.gamma||0); });
     room.on('data',k=>{ if(navigator.vibrate)navigator.vibrate(k==='cut'?30:k==='bomb'?250:90); sfx(k); });
     $('#go').hidden=true; $('#cal').hidden=false;
     setInterval(tick,33);
-    say('已連線！直立握住手機揮動，握直後可按校正。');
-    setTimeout(()=>{ if(!got) say('收不到感測器資料，可能被瀏覽器或內嵌頁面擋下。'); },2500);
+    say('已連線！3 秒後自動校正：請直立握住手機，螢幕朝向自己，劍尖朝上。');
+    setTimeout(()=>{ if(!got) say('收不到感測器資料，可能被瀏覽器擋下。'); else calibrate(); },3000);
   };
-  $('#cal').onclick=()=>{ g0=g; b0=b; };
+  $('#cal').onclick=calibrate;
+  function calibrate(){
+    if(!last){ say('尚未收到感測器資料'); return; }
+    const m=Math.hypot(last.hx,last.hy);
+    if(m<0.3||last.vz<0.5){ say('請直立握好（螢幕朝向自己、劍尖朝上），再按校正'); return; }
+    fwd={x:-last.hx/m,y:-last.hy/m};
+    say('校正完成！朝電視揮動光劍。偏掉時可隨時重新校正。');
+  }
+  // 以「手機頂端朝向」(劍身) 在世界座標的方向計算，不受手腕旋轉與萬向鎖影響
+  function onOri(e){
+    if(e.beta==null) return; got=true;
+    const a=(e.alpha||0)*D,b=e.beta*D,g=(e.gamma||0)*D;
+    const sa=Math.sin(a),ca=Math.cos(a),sb=Math.sin(b),cb=Math.cos(b),sg=Math.sin(g),cg=Math.cos(g);
+    const vx=-cb*sa, vy=cb*ca, vz=sb;
+    last={vz,hx:sg*ca+cg*sb*sa,hy:sg*sa-cg*sb*ca};
+    if(!fwd) return;
+    const vr=vx*fwd.y-vy*fwd.x, vf=vx*fwd.x+vy*fwd.y;
+    const ax=Math.atan2(vr,vz), ay=Math.atan2(vf,vz);
+    const t=performance.now();
+    if(room&&room.open&&t-lastSend>=16){
+      lastSend=t;
+      room.send({r:+vr.toFixed(4),f:+vf.toFixed(4),u:+vz.toFixed(4),w:Math.round(w)});
+    }
+    if(t-lastShow>100){ lastShow=t; $('#ang').textContent='左右 '+Math.round(ax/D)+'°　前後 '+Math.round(ay/D)+'°'; }
+  }
   function tick(){
-    if(room.open) room.send({sx:+clamp((g-g0)/55).toFixed(3),sy:+clamp((b-b0)/55).toFixed(3)});
-    const sp=Math.hypot(g-lg,b-lb); lg=g; lb=b;
-    if(humG){ humG.gain.setTargetAtTime(0.03+Math.min(sp/18,1)*0.12,ac.currentTime,0.05); hum.frequency.setTargetAtTime(82+Math.min(sp,30)*3,ac.currentTime,0.05); }
+    if(humG){ humG.gain.setTargetAtTime(0.03+Math.min(w/450,1)*0.13,ac.currentTime,0.05); hum.frequency.setTargetAtTime(82+Math.min(w,500)*0.12,ac.currentTime,0.05); }
   }
   function initAudio(){
     ac=new(window.AudioContext||window.webkitAudioContext)();
