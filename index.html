@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>揮拍測速</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d2f24;--panel:#12392d;--line:#2d5c4b;--ink:#eef6f0;--mute:#93b8a7;--ball:#d8f33c;--on-ball:#10291f;--warn:#ffa564;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef3e6;--panel:#ffffff;--line:#c4d3ba;--ink:#10291f;--mute:#4d6a5c;--ball:#3f5a00;--on-ball:#ffffff;--warn:#a84b00;color-scheme:light}}
+:root[data-theme="dark"]{--bg:#0d2f24;--panel:#12392d;--line:#2d5c4b;--ink:#eef6f0;--mute:#93b8a7;--ball:#d8f33c;--on-ball:#10291f;--warn:#ffa564}
+*{box-sizing:border-box}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+main{max-width:520px;margin:0 auto;padding:18px 16px 40px}
+h1{margin:0 0 2px;font-size:20px;font-weight:700}
+.sub{margin:0 0 16px;color:var(--mute);font-size:14px}
+.hero{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 18px 14px;margin-bottom:12px}
+.big{font:700 96px/0.95 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;color:var(--ball);letter-spacing:-1px}
+.big small{font-size:28px;color:var(--mute);margin-left:6px;letter-spacing:0}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-top:8px;color:var(--mute);font-size:14px}
+.row b{color:var(--ink);font-weight:700}
+.meter{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:14px}
+.meter i{display:block;height:100%;width:0;background:var(--ball)}
+canvas{width:100%;height:120px;display:block;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-top:10px}
+.cap{margin:6px 2px 0;color:var(--mute);font-size:13px}
+button{font:inherit;cursor:pointer}
+.go{width:100%;margin:14px 0;padding:15px;border:0;border-radius:14px;background:var(--ball);color:var(--on-ball);font-weight:700;font-size:18px}
+.go[aria-pressed="true"]{background:transparent;color:var(--ink);border:2px solid var(--line)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 16px}
+.set{padding:12px 0;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0}
+.set label{display:flex;justify-content:space-between;font-size:15px}
+.set label span{color:var(--ball);font-weight:700}
+input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
+.seg{display:flex;gap:6px;margin-top:8px}
+.seg button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--ball);color:var(--on-ball);border-color:var(--ball);font-weight:700}
+.tog{display:flex;justify-content:space-between;align-items:center}
+.tog input{width:22px;height:22px;accent-color:var(--ball)}
+.hist{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.hist span{padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-size:14px}
+.status{margin:12px 2px 0;font-size:13px;color:var(--mute)}
+.status.warn{color:var(--warn)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+  <h1>揮拍測速</h1>
+  <p class="sub">像握球拍一樣握住手機，用手腕甩出去。</p>
+
+  <section class="hero" aria-live="polite">
+    <div class="big"><span id="peak">--</span><small>km/h</small></div>
+    <div class="row"><span>拍頭速度（估算）</span><span>球速約 <b id="ball">--</b> km/h</span></div>
+    <div class="meter"><i id="bar"></i></div>
+    <div class="row"><span>即時 <b id="cur">0</b> km/h</span><span id="hz">取樣 -- Hz</span></div>
+    <div class="hist" id="hist"></div>
+  </section>
+
+  <canvas id="live" aria-label="即時角速度曲線"></canvas>
+  <p class="cap">最近 3 秒的拍頭速度，虛線是觸發門檻。</p>
+  <canvas id="replay" aria-label="上一次揮拍曲線"></canvas>
+  <p class="cap">上一次揮拍的速度曲線，圓點是峰值。</p>
+
+  <button class="go" id="go" aria-pressed="false">開始量測</button>
+
+  <div class="panel">
+    <div class="set">
+      <label for="trig">靈敏度（觸發門檻）<span id="trigv">35 km/h</span></label>
+      <input id="trig" type="range" min="15" max="90" value="35">
+    </div>
+    <div class="set">
+      <label for="rad">轉動半徑（轉軸到拍頭）<span id="radv">85 cm</span></label>
+      <input id="rad" type="range" min="50" max="120" value="85">
+    </div>
+    <div class="set">
+      <label id="sl">運動項目</label>
+      <div class="seg" role="group" aria-labelledby="sl">
+        <button data-sp="tennis" aria-pressed="true">網球</button>
+        <button data-sp="padel" aria-pressed="false">板式網球</button>
+        <button data-sp="pickle" aria-pressed="false">匹克球</button>
+      </div>
+    </div>
+    <div class="set tog">
+      <label for="rally" style="display:block">靜音練習（Rally）</label>
+      <input id="rally" type="checkbox">
+    </div>
+  </div>
+  <p class="status" id="msg">按「開始量測」後，揮一下試試。</p>
+</main>
+
+<script>
+const $=id=>document.getElementById(id);
+const S={r:.85,trig:35,sport:'tennis',rally:false};
+const K={tennis:1.2,padel:1.1,pickle:1.05};
+const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
+let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
+
+function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
+
+async function start(){
+  try{
+    if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){
+      if(await DeviceMotionEvent.requestPermission()!=='granted'){msg('感測器權限被拒絕，請到瀏覽器設定開啟動作感測器。',1);return}
+    }
+  }catch(e){}
+  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  got=false;lastT=0;hz=0;
+  window.addEventListener('devicemotion',onM);
+  on=true;$('go').textContent='停止';$('go').setAttribute('aria-pressed','true');
+  msg('量測中，揮一下試試。');
+  try{wl=await navigator.wakeLock.request('screen')}catch(e){}
+  setTimeout(()=>{if(on&&!got)msg('沒有收到感測器資料。請用 Chrome 直接開啟這個頁面（不要在其他 App 內建的瀏覽器），並確認「動作感測器」權限為允許。',1)},2000);
+}
+function stop(){
+  window.removeEventListener('devicemotion',onM);on=false;
+  $('go').textContent='開始量測';$('go').setAttribute('aria-pressed','false');
+  try{wl&&wl.release()}catch(e){}
+  msg('已停止。');
+}
+$('go').onclick=()=>on?stop():start();
+
+function onM(e){
+  const r=e.rotationRate;if(!r||r.alpha==null)return;
+  got=true;
+  const t=performance.now();
+  if(lastT){const d=t-lastT;if(d>0&&d<200)hz=hz?hz*.92+(1000/d)*.08:1000/d}
+  lastT=t;
+  const dps=Math.hypot(r.alpha,r.beta,r.gamma);
+  const v=dps*Math.PI/180*S.r;cur=v;
+  buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
+  const trig=S.trig/3.6;
+  if(!swinging&&v<trig*.3)riseT=t;
+  if(v>trig){
+    swinging=true;if(v>peak)peak=v;if(dps>=SAT)satHit=true;
+  }else if(swinging&&v<peak*.7){
+    if(t-lastHit>400){lastHit=t;fire(peak,satHit)}
+    swinging=false;peak=0;satHit=false;
+  }
+}
+
+function fire(p,sat){
+  const kmh=p*3.6,ball=kmh*K[S.sport];
+  last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
+  hist.unshift({kmh,sat});if(hist.length>6)hist.pop();
+  if(!S.rally)hit(Math.min(1,kmh/130));
+  const g=sat?'≥':'';
+  $('peak').textContent=g+Math.round(kmh);
+  $('ball').textContent=g+Math.round(ball);
+  $('hist').innerHTML=hist.map(h=>'<span>'+(h.sat?'≥':'')+Math.round(h.kmh)+'</span>').join('');
+  if(sat)msg('這次揮拍超過感測器量程，數字是下限，實際更快。',1);
+  else if(hz&&hz<45)msg('目前取樣率偏低（'+Math.round(hz)+' Hz），快速揮拍的峰值可能被低估。',1);
+  else msg('量測中，揮一下試試。');
+}
+
+function hit(a){
+  if(!ac)return;
+  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+  o.type='triangle';o.frequency.setValueAtTime(240,t);o.frequency.exponentialRampToValueAtTime(70,t+.12);
+  g.gain.setValueAtTime(.5+.5*a,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);
+  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.22);
+  const n=ac.createBuffer(1,ac.sampleRate*.05,ac.sampleRate),d=n.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);
+  const s=ac.createBufferSource(),h=ac.createGain();s.buffer=n;h.gain.value=.4+.4*a;s.connect(h).connect(ac.destination);s.start(t);
+}
+
+function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
+function plot(c,pts,t0,t1,vmax,trig,mark){
+  const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+  if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr}
+  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);
+  const X=t=>(t-t0)/(t1-t0)*(w-16)+8,Y=v=>h-8-(v/vmax)*(h-20);
+  x.strokeStyle=css('--line');x.setLineDash([4,4]);x.lineWidth=1;
+  x.beginPath();x.moveTo(8,Y(trig));x.lineTo(w-8,Y(trig));x.stroke();x.setLineDash([]);
+  if(pts.length<2)return;
+  x.strokeStyle=css('--ball');x.lineWidth=2.5;x.lineJoin='round';x.beginPath();
+  pts.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])));x.stroke();
+  if(mark){let m=pts[0];for(const p of pts)if(p[1]>m[1])m=p;
+    x.fillStyle=css('--ball');x.beginPath();x.arc(X(m[0]),Y(m[1]),5,0,7);x.fill()}
+}
+function frame(){
+  const now=performance.now();
+  $('cur').textContent=on?Math.round(cur*3.6):0;
+  $('bar').style.width=Math.min(100,cur*3.6/150*100)+'%';
+  $('hz').textContent='取樣 '+(hz?Math.round(hz):'--')+' Hz';
+  plot($('live'),buf,now-3000,now,Math.max(25,...buf.map(p=>p[1]))*1.1,S.trig/3.6,false);
+  if(last&&last.seg.length>1){const s=last.seg;plot($('replay'),s,s[0][0],s[s.length-1][0],last.p*1.15,last.trig,true)}
+  else plot($('replay'),[],0,1,30,S.trig/3.6,false);
+  requestAnimationFrame(frame);
+}
+frame();
+
+$('trig').oninput=e=>{S.trig=+e.target.value;$('trigv').textContent=S.trig+' km/h'};
+$('rad').oninput=e=>{S.r=e.target.value/100;$('radv').textContent=e.target.value+' cm'};
+$('rally').onchange=e=>{S.rally=e.target.checked};
+document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{
+  S.sport=b.dataset.sp;
+  document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b));
+});
+</script>
+</body>
+</html>
