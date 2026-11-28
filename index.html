@@ -45,6 +45,7 @@ input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
 .status{margin:12px 2px 0;font-size:13px;color:var(--mute)}
 .status.warn{color:var(--warn)}
 .cast{margin-top:12px}
+.calb{width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
 .cast .line{display:flex;gap:8px;margin-top:8px}
 .cast input[type=text]{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 22px "Barlow Condensed",system-ui,sans-serif;letter-spacing:4px}
 .cast .line button{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--ball);color:var(--on-ball);font-weight:700}
@@ -104,6 +105,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
       <p class="status" id="cs">在電視或電腦開啟 tv.html，輸入畫面上的 4 位數代碼。</p>
     </div>
     <div class="set">
+      <label for="cal">瞄準方向<span id="av">--</span></label>
+      <button id="cal" class="calb">校正中心</button>
+      <p class="status">握拍姿勢，手機頂端朝向球網，按下校正。揮拍時，球會飛向手機頂端指的方向。</p>
+    </div>
+    <div class="set">
       <label id="ml">選擇遊戲（連線後可用）</label>
       <div class="seg modes" role="group" aria-labelledby="ml">
         <button data-m="rally">對打</button>
@@ -122,6 +128,7 @@ const S={r:.85,trig:35,sport:'tennis',rally:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
 let conn=null,peer=null,lastLive=0;
+let aim={y:0,p:0},pAim={y:0,p:0},cen=null,lastAim=0,lastAv=0;
 let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
 
 function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
@@ -134,14 +141,14 @@ async function start(){
   }catch(e){}
   try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
   got=false;lastT=0;hz=0;
-  window.addEventListener('devicemotion',onM);
+  window.addEventListener('devicemotion',onM);cen=null;window.addEventListener('deviceorientation',onO);
   on=true;$('go').textContent='停止';$('go').setAttribute('aria-pressed','true');
   msg('量測中，揮一下試試。');
   try{wl=await navigator.wakeLock.request('screen')}catch(e){}
   setTimeout(()=>{if(on&&!got)msg('沒有收到感測器資料。請用 Chrome 直接開啟這個頁面（不要在其他 App 內建的瀏覽器），並確認「動作感測器」權限為允許。',1)},2000);
 }
 function stop(){
-  window.removeEventListener('devicemotion',onM);on=false;
+  window.removeEventListener('devicemotion',onM);window.removeEventListener('deviceorientation',onO);on=false;
   $('go').textContent='開始量測';$('go').setAttribute('aria-pressed','false');
   try{wl&&wl.release()}catch(e){}
   msg('已停止。');
@@ -161,7 +168,7 @@ function onM(e){
   const trig=S.trig/3.6;
   if(!swinging&&v<trig*.3)riseT=t;
   if(v>trig){
-    swinging=true;if(v>peak)peak=v;if(dps>=SAT)satHit=true;
+    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p}}if(dps>=SAT)satHit=true;
   }else if(swinging&&v<peak*.7){
     if(t-lastHit>400){lastHit=t;fire(peak,satHit)}
     swinging=false;peak=0;satHit=false;
@@ -171,7 +178,7 @@ function onM(e){
 function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
-  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat});if(hist.length>6)hist.pop();
+  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(pAim.y),pi:Math.round(pAim.p)});if(hist.length>6)hist.pop();
   if(!S.rally)hit(Math.min(1,kmh/130));
   const g=sat?'≥':'';
   $('peak').textContent=g+Math.round(kmh);
@@ -238,6 +245,20 @@ function castConnect(){
   peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
   setTimeout(()=>{if(!ok)cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)},12000);
 }
+function onO(e){
+  if(e.alpha==null||e.beta==null)return;
+  const a=e.alpha*Math.PI/180,b=e.beta*Math.PI/180;
+  // 手機頂端（長邊方向）在世界座標中的指向
+  const dx=-Math.sin(a)*Math.cos(b),dy=Math.cos(a)*Math.cos(b),dz=Math.sin(b);
+  const yaw=Math.atan2(dx,dy)*180/Math.PI,pit=Math.asin(Math.max(-1,Math.min(1,dz)))*180/Math.PI;
+  if(!cen)cen={y:yaw,p:pit};
+  let d=yaw-cen.y;d=((d+540)%360)-180;
+  aim={y:d,p:pit-cen.p};
+  const t=performance.now();
+  if(conn&&t-lastAim>40){lastAim=t;send({t:'aim',y:Math.round(aim.y),p:Math.round(aim.p)})}
+  if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
+}
+$('cal').onclick=()=>{cen=null;msg(on?'已校正，目前方向是中心。':'請先按「開始量測」，再校正。',!on)};
 $('cc').onclick=castConnect;
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send({t:'mode',m:b.dataset.m}));
 {const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}}
