@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>光劍訓練場・電視端</title>
+<style>
+:root{color-scheme:dark;--bg:#05060d;--fg:#e8ecff;--mut:#8a93b8;--blue:#3aa0ff;--red:#ff3b5c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;overflow:hidden;touch-action:none}
+[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;box-sizing:border-box}
+#menu{background:rgba(5,6,13,.78)}
+h1{margin:0;font-size:clamp(28px,5vw,52px);letter-spacing:.08em;color:var(--blue);text-shadow:0 0 24px var(--blue)}
+p{margin:0;color:var(--mut);max-width:30em;line-height:1.6}
+#qr{background:#fff;padding:10px;border-radius:12px;min-height:40px;min-width:40px}
+#qr img,#qr canvas{display:block}
+#code{font-size:34px;font-weight:700;letter-spacing:.3em;color:var(--fg)}
+button{font:inherit;font-size:20px;padding:14px 36px;border-radius:999px;border:2px solid var(--blue);background:transparent;color:var(--fg);cursor:pointer;box-shadow:0 0 18px rgba(58,160,255,.5)}
+button:active{background:var(--blue)}
+#hud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;display:flex;justify-content:space-between;padding:0 20px;font-size:clamp(18px,3vw,30px);pointer-events:none;text-shadow:0 0 10px #000}
+#st.ok{color:#5dffb0}
+#pmsg{min-height:3em}
+#url{font-size:14px;color:var(--mut);word-break:break-all;max-width:420px}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="hud" hidden><span id="sc">0</span><span id="cb"></span><span id="lv"></span></div>
+<div id="menu" class="panel">
+  <h1>光劍訓練場</h1>
+  <div id="qr"></div>
+  <div id="code">----</div>
+  <div id="url"></div>
+  <div id="st">手機掃描 QR code，或開啟上方網址輸入代碼</div>
+  <p id="res"></p>
+  <button id="start">開始</button>
+  <p>斬藍色訓練球，別碰紅色炸彈。沒連手機也可以用滑鼠或手指先試玩。</p>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+(()=>{
+const $=s=>document.querySelector(s), clamp=(v,a=-1,b=1)=>Math.max(a,Math.min(b,v));
+/* ---------------- 電腦/電視端：遊戲主體 ---------------- */
+function screenMode(){
+  const cv=$('#cv'),c=cv.getContext('2d');
+  let code=null,peer=null;
+  let W,H,room=null,phoneP=null,mode='menu';
+  let cur={sx:0,sy:0.2},pt={sx:0,sy:0.2},tip={x:0,y:0},sp=0,trail=[];
+  let targets=[],parts=[],score=0,combo=0,lives=3,spawnT=0,elapsed=0;
+
+  function rs(){ const d=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*d; cv.height=H*d; c.setTransform(d,0,0,d,0,0); }
+  addEventListener('resize',rs); rs();
+
+  function setP(p){
+    phoneP=p; const st=$('#st'); st.classList.toggle('ok',!!p);
+    st.textContent=p?'手機已連線 ✓':'手機掃描 QR code，或開啟上方網址輸入代碼';
+  }
+  function mk(){
+    try{ peer&&peer.destroy(); }catch(e){}
+    if(typeof Peer==='undefined'){ $('#st').textContent='連線元件沒有載入，請確認網路。可先用滑鼠或手指試玩'; return; }
+    code=String(1000+Math.floor(Math.random()*9000));
+    peer=new Peer('saber-'+code);
+    peer.on('open',()=>{
+      $('#code').textContent=code; $('#qr').innerHTML='';
+      const url=location.href.replace(/[#?].*$/,'').replace(/[^/]*$/,'')+'index.html?c='+code;
+      $('#url').textContent=url;
+      try{ new QRCode($('#qr'),{text:url,width:180,height:180}); }catch(e){ $('#qr').textContent=url; $('#qr').style.color='#000'; }
+    });
+    peer.on('connection',cn=>{
+      if(room&&room.open){ try{room.close();}catch(e){} }
+      room=cn;
+      cn.on('open',()=>setP({sx:0,sy:0}));
+      cn.on('data',d=>{ if(d&&typeof d.sx==='number'){ if(!phoneP)setP(d); else phoneP=d; } });
+      cn.on('close',()=>{ if(room===cn)setP(null); });
+    });
+    peer.on('disconnected',()=>{ try{peer.reconnect();}catch(e){} });
+    peer.on('error',e=>{
+      if(e.type==='unavailable-id') mk();
+      else $('#st').textContent='連線服務異常（'+e.type+'），可先用滑鼠或手指試玩';
+    });
+  }
+  mk();
+
+  addEventListener('pointermove',e=>{
+    if(phoneP)return;
+    pt.sx=clamp((e.clientX/W-0.5)/0.45); pt.sy=clamp((0.45-e.clientY/H)/0.4);
+  });
+
+  $('#start').onclick=()=>{
+    mode='play'; score=0; combo=0; lives=3; elapsed=0; spawnT=0.5; targets=[]; parts=[];
+    $('#menu').hidden=true; $('#hud').hidden=false;
+  };
+
+  const base=()=>({x:W/2+cur.sx*W*0.06,y:H*1.02});
+  const tipPos=()=>({x:W/2+cur.sx*W*0.45,y:H*0.45-cur.sy*H*0.4});
+  function segDist(px,py,a,b){
+    const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((px-a.x)*dx+(py-a.y)*dy)/(dx*dx+dy*dy),0,1);
+    return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+  }
+  const fb=k=>{ if(room&&room.open)room.send(k); };
+
+  function burst(x,y,col){
+    for(let i=0;i<22;i++){ const a=Math.random()*6.28,v=150+Math.random()*350;
+      parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.6,col}); }
+  }
+
+  function update(dt){
+    if(phoneP){ pt.sx=phoneP.sx||0; pt.sy=phoneP.sy||0; }
+    const k=Math.min(1,dt*18); cur.sx+=(pt.sx-cur.sx)*k; cur.sy+=(pt.sy-cur.sy)*k;
+    const n=tipPos(); sp=sp*0.5+(Math.hypot(n.x-tip.x,n.y-tip.y)/H/Math.max(dt,0.001))*0.5; tip=n;
+    const now=performance.now(); trail.push({x:n.x,y:n.y,t:now,s:sp});
+    while(trail.length&&now-trail[0].t>180)trail.shift();
+    parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;}); parts=parts.filter(p=>p.life>0);
+    if(mode!=='play')return;
+    elapsed+=dt; spawnT-=dt;
+    if(spawnT<=0){
+      spawnT=Math.max(0.5,1.1-elapsed*0.01);
+      targets.push({x:W*(0.2+Math.random()*0.6),y:H*(0.2+Math.random()*0.45),age:0,life:Math.max(1.5,2.4-elapsed*0.012),bomb:Math.random()<0.2});
+    }
+    const R=Math.min(W,H)*0.11, bs=base();
+    for(const t of targets){
+      t.age+=dt; t.r=8+(R-8)*(t.age/t.life);
+      if(t.age/t.life>0.25 && sp>1.2 && segDist(t.x,t.y,bs,tip)<t.r+6){
+        t.dead=true;
+        if(t.bomb){ lives--; combo=0; burst(t.x,t.y,'#ff3b5c'); fb('bomb'); }
+        else{ combo++; score+=10*Math.min(combo,10); burst(t.x,t.y,'#7fd0ff'); fb('cut'); }
+      } else if(t.age>=t.life){
+        t.dead=true;
+        if(!t.bomb){ lives--; combo=0; fb('miss'); }
+      }
+    }
+    targets=targets.filter(t=>!t.dead);
+    $('#sc').textContent='分數 '+score; $('#cb').textContent=combo>1?combo+' 連斬':''; $('#lv').textContent='♥'.repeat(Math.max(lives,0));
+    if(lives<=0){
+      mode='over'; $('#hud').hidden=true; $('#menu').hidden=false;
+      $('#res').textContent='遊戲結束，得分 '+score; $('#start').textContent='再來一次';
+    }
+  }
+
+  function draw(){
+    c.clearRect(0,0,W,H);
+    const g=c.createRadialGradient(W/2,H*0.4,0,W/2,H*0.4,H);
+    g.addColorStop(0,'#10142b'); g.addColorStop(1,'#05060d'); c.fillStyle=g; c.fillRect(0,0,W,H);
+    for(const t of targets){
+      const col=t.bomb?'#ff3b5c':'#3aa0ff', ready=t.age/t.life>0.25;
+      c.save(); c.shadowColor=col; c.shadowBlur=ready?30:10; c.strokeStyle=col; c.lineWidth=4;
+      c.globalAlpha=ready?1:0.45; c.beginPath(); c.arc(t.x,t.y,t.r,0,6.28); c.stroke();
+      c.fillStyle=t.bomb?'rgba(255,59,92,.35)':'rgba(120,200,255,.3)'; c.fill();
+      if(t.bomb){ c.beginPath(); c.moveTo(t.x-t.r*.5,t.y-t.r*.5); c.lineTo(t.x+t.r*.5,t.y+t.r*.5); c.moveTo(t.x+t.r*.5,t.y-t.r*.5); c.lineTo(t.x-t.r*.5,t.y+t.r*.5); c.stroke(); }
+      c.restore();
+    }
+    for(const p of parts){ c.globalAlpha=Math.max(p.life/.6,0); c.fillStyle=p.col; c.fillRect(p.x,p.y,4,4); }
+    c.globalAlpha=1;
+    const now=performance.now();
+    for(let i=1;i<trail.length;i++){
+      const a=trail[i-1],b=trail[i]; c.strokeStyle='rgba(120,200,255,'+(1-(now-b.t)/180)*0.7+')';
+      c.lineWidth=10; c.lineCap='round'; c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
+    }
+    const bs=base();
+    c.save(); c.lineCap='round'; c.shadowColor='#3aa0ff'; c.shadowBlur=40;
+    c.strokeStyle='#3aa0ff'; c.lineWidth=Math.min(W,H)*0.03; c.beginPath(); c.moveTo(bs.x,bs.y); c.lineTo(tip.x,tip.y); c.stroke();
+    c.shadowBlur=0; c.strokeStyle='#fff'; c.lineWidth=Math.min(W,H)*0.012; c.stroke();
+    c.restore();
+  }
+
+  let last=performance.now();
+  (function frame(now){ const dt=Math.min((now-last)/1000,0.05); last=now; update(dt); draw(); requestAnimationFrame(frame); })(last);
+}
+screenMode();
+})();
+</script>
+</body>
+</html>
