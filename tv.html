@@ -179,7 +179,7 @@ function swing(d){
 }
 
 /* ---------- 對打 ---------- */
-function initRally(){G={score:0,lives:3,streak:0,dur:2.2,ph:'wait',t:.9,p:0,fx:640,nx:640,pEnd:0,tg:newTg(),txt:'',txtT:0,over:false,best:ls.get('rb',0),kmh:0,ret:{dur:.8}}}
+function initRally(){G={score:0,lives:3,streak:0,dur:2.8,ph:'wait',t:.9,p:0,fx:640,nx:640,pEnd:0,tg:newTg(),txt:'',txtT:0,over:false,best:ls.get('rb',0),kmh:0,ret:{dur:.8}}}
 function serve(){G.ph='in';G.p=0;G.fx=640+(Math.random()*2-1)*50;G.nx=640+(Math.random()*2-1)*190}
 let aim={y:0,p:0};
 function newTg(){return{c:.1+Math.random()*.3,f:(Math.random()*2-1)*.7}}
@@ -188,7 +188,7 @@ function rallySwing(d){
   if(G.over){initRally();return}
   if(G.ph!=='in')return;
   const p=G.p;
-  const W0=.8,W1=.917; // 球距玩家 1.2 m ~ 0.5 m（距離 = (1-p)×6 m）
+  const W0=.74,W1=.95; // 球距玩家 1.2 m ~ 0.5 m（距離 = (1-p)×6 m）
   if(p<W0){say('太早，揮空');tone(200,.08,.1);return}
   if(p>W1){say('太晚，揮空');tone(200,.08,.1);return}
   const tt=(p-W0)/(W1-W0),q=d.kmh>90?2:d.kmh>55?1:0;
@@ -243,7 +243,7 @@ function updRally(dt){
   if(G.ph==='wait'){G.t-=dt;if(G.t<=0)serve()}
   else if(G.ph==='in'){
     G.p+=dt/G.dur;
-    if(G.p>.95){
+    if(G.p>1.0){
       G.lives--;G.streak=0;tone(110,.35,.25,'sawtooth');
       if(G.lives<=0){G.over=true;if(G.score>G.best){G.best=G.score;ls.set('rb',G.best)}say('遊戲結束')}
       else{say('漏接');G.ph='wait';G.t=.9}
@@ -255,7 +255,7 @@ function updRally(dt){
 }
 function drawRally(){
   drawCourt();
-  const inb=G.ph==='in',zone=inb&&G.p>.8&&G.p<.917;
+  const inb=G.ph==='in',zone=inb&&G.p>.74&&G.p<.95;
   g.beginPath();g.arc(G.nx,586,76,0,6.283);g.lineWidth=zone?8:4;g.strokeStyle=zone?BALL:'rgba(216,243,60,.45)';g.stroke();
   if(G.ph!=='wait'){
     const b=ballPos();

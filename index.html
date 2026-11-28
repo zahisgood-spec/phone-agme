@@ -57,6 +57,7 @@ a.calb{display:block;text-align:center;text-decoration:none}
 .cast .line button{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--ball);color:var(--on-ball);font-weight:700}
 .cast .modes button{background:transparent;color:var(--ink);font-weight:500;font-size:14px;padding:9px 2px}
 button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -75,6 +76,23 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
   </div>
 </div>
 <main>
+  <section id="modes">
+    <h1>選擇遊戲</h1>
+    <p class="sub">選好後按「開始」，其他都由系統自動計算。</p>
+    <button class="go" data-pm="rally">對打</button>
+    <button class="go" data-pm="speed">速度挑戰</button>
+    <button class="go" data-pm="rhythm">節奏揮拍</button>
+  </section>
+  <section id="play" hidden>
+    <h1 id="pt">準備好了</h1>
+    <div class="hero" aria-live="polite">
+      <div class="big"><span id="pk">--</span><small>km/h</small></div>
+      <p class="status" id="pm">按「開始」，然後自然揮拍。</p>
+    </div>
+    <button class="go" id="go" aria-pressed="false">開始</button>
+    <button class="go" id="end" style="background:transparent;color:var(--ink);border:2px solid var(--line)">結束</button>
+  </section>
+  <div id="legacy" hidden>
   <h1>揮拍測速</h1>
   <p class="sub">像握球拍一樣握住手機，用手腕甩出去。</p>
 
@@ -91,12 +109,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
   <canvas id="replay" aria-label="上一次揮拍曲線"></canvas>
   <p class="cap">上一次揮拍的速度曲線，圓點是峰值。</p>
 
-  <button class="go" id="go" aria-pressed="false">開始量測</button>
 
   <div class="panel">
     <div class="set">
-      <label for="trig">靈敏度（觸發門檻）<span id="trigv">35 km/h</span></label>
-      <input id="trig" type="range" min="15" max="90" value="35">
+      <label for="trig">靈敏度（觸發門檻）<span id="trigv">22 km/h</span></label>
+      <input id="trig" type="range" min="12" max="90" value="22">
     </div>
     <div class="set">
       <label for="rad">轉動半徑（轉軸到拍頭）<span id="radv">85 cm</span></label>
@@ -141,11 +158,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
     </div>
   </div>
   <p class="status" id="msg">按「開始量測」後，揮一下試試。</p>
+</div>
 </main>
 
 <script>
 const $=id=>document.getElementById(id);
-const S={r:.85,trig:35,sport:'tennis',rally:false,lefty:false};
+const S={r:.85,trig:22,sport:'tennis',rally:false,lefty:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
 let conn=null,peer=null,lastLive=0;
@@ -153,7 +171,7 @@ let aim={y:0,p:0},pAim={y:0,p:0,b:0,g:0},cen=null,lastAim=0,lastAv=0;
 let cal={fh:null,bh:null},calStep=0,lastO={b:0,g:0,yaw:0,pit:0},ob=[],accMax=0,holding=false;
 let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
 
-function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
+function msg(t,w){const pm=$('pm');if(pm){pm.textContent=t;pm.className='status'+(w?' warn':'')}const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
 
 async function start(){
   if(!conn||!conn.open){gate(true);cu('請先連線到電視或電腦。',1);return}
@@ -165,18 +183,22 @@ async function start(){
   try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
   got=false;lastT=0;hz=0;
   window.addEventListener('devicemotion',onM);cen=null;window.addEventListener('deviceorientation',onO);
-  on=true;$('go').textContent='停止';$('go').setAttribute('aria-pressed','true');
+  on=true;$('go').textContent='量測中';$('go').setAttribute('aria-pressed','true');
   msg('量測中，揮一下試試。');
   try{wl=await navigator.wakeLock.request('screen')}catch(e){}
   setTimeout(()=>{if(on&&!got)msg('沒有收到感測器資料。請用 Chrome 直接開啟這個頁面（不要在其他 App 內建的瀏覽器），並確認「動作感測器」權限為允許。',1)},2000);
 }
 function stop(){
   window.removeEventListener('devicemotion',onM);window.removeEventListener('deviceorientation',onO);on=false;
-  $('go').textContent='開始量測';$('go').setAttribute('aria-pressed','false');
+  $('go').textContent='開始';$('go').setAttribute('aria-pressed','false');
   try{wl&&wl.release()}catch(e){}
   msg('已停止。');
 }
-$('go').onclick=()=>on?stop():start();
+let chosen='rally';const NM={rally:'對打',speed:'速度挑戰',rhythm:'節奏揮拍'};
+function view(v){$('modes').hidden=v!=='modes';$('play').hidden=v!=='play'}
+document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{chosen=b.dataset.pm;$('pt').textContent=NM[chosen];$('pk').textContent='--';msg('按「開始」，然後自然揮拍。');view('play')});
+$('go').onclick=async()=>{if(on)return;await start();if(on)send({t:'mode',m:chosen})};
+$('end').onclick=()=>{if(on)stop();send({t:'mode',m:'menu'});view('modes')};
 
 function onM(e){
   const r=e.rotationRate;if(!r||r.alpha==null)return;
@@ -193,8 +215,8 @@ function onM(e){
   if(!swinging&&v<trig*.3){riseT=t;accMax=0}
   if(v>trig){
     swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g,...pathAt(r)}}if(dps>=SAT)satHit=true;
-  }else if(swinging&&v<peak*.7){
-    if(t-lastHit>400&&(accMax>1.5||accMax===0)){lastHit=t;fire(peak,satHit)}
+  }else if(swinging&&v<peak*.6){
+    if(t-lastHit>350){lastHit=t;fire(peak,satHit)}
     swinging=false;peak=0;satHit=false;
   }
 }
@@ -203,12 +225,13 @@ function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
   const rel=learnFwd(pAim.h||0),el=(pAim.e||0)*R2D;
+  uS.push(Math.sign(pAim.u||0));if(uS.length===5)S.lefty=uS.reduce((x,y)=>x+y,0)<0; // 前 5 拍多數方向視為正拍，自動判斷慣用手
   const side=pickSide()||(((pAim.u||0)*(S.lefty?-1:1))>0?'fh':'bh');
   const ro=Math.max(-40,Math.min(40,(el-10)*1.2)); // 由低往高揮＝上旋，由高往低＝切球
   hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(rel),pi:Math.round(el-10),ro:Math.round(ro),sd:side,w:+(p/S.r).toFixed(1)});if(hist.length>6)hist.pop();
   if(!S.rally)hit(Math.min(1,kmh/130));
   const g=sat?'≥':'';
-  $('peak').textContent=g+Math.round(kmh);
+  $('peak').textContent=g+Math.round(kmh);$('pk').textContent=g+Math.round(kmh);
   $('ball').textContent=g+Math.round(ball);
   $('hist').innerHTML=hist.map(h=>'<span>'+(h.sat?'≥':'')+Math.round(h.kmh)+'</span>').join('');
   if(sat)msg('這次揮拍超過感測器量程，數字是下限，實際更快。',1);
@@ -241,17 +264,6 @@ function plot(c,pts,t0,t1,vmax,trig,mark){
   if(mark){let m=pts[0];for(const p of pts)if(p[1]>m[1])m=p;
     x.fillStyle=css('--ball');x.beginPath();x.arc(X(m[0]),Y(m[1]),5,0,7);x.fill()}
 }
-function frame(){
-  const now=performance.now();
-  $('cur').textContent=on?Math.round(cur*3.6):0;
-  $('bar').style.width=Math.min(100,cur*3.6/150*100)+'%';
-  $('hz').textContent='取樣 '+(hz?Math.round(hz):'--')+' Hz';
-  plot($('live'),buf,now-3000,now,Math.max(25,...buf.map(p=>p[1]))*1.1,S.trig/3.6,false);
-  if(last&&last.seg.length>1){const s=last.seg;plot($('replay'),s,s[0][0],s[s.length-1][0],last.p*1.15,last.trig,true)}
-  else plot($('replay'),[],0,1,30,S.trig/3.6,false);
-  requestAnimationFrame(frame);
-}
-frame();
 
 function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
 function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
@@ -278,7 +290,7 @@ function castConnect(tid,onFail){
   let ok=false;
   peer.on('open',()=>{
     const c=peer.connect(tid,{reliable:true});
-    c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);send({t:'sport',sport:S.sport})});
+    c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);view('modes');send({t:'sport',sport:S.sport})});
     c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
   });
   peer.on('error',e=>onFail&&(e.type==='peer-unavailable'||!ok)?fail():cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
@@ -299,7 +311,7 @@ function onO(e){
 }
 const CT=['① 確立正前方','② 記錄正拍姿勢','③ 記錄反拍姿勢','重新校準'];
 const D2R=Math.PI/180,R2D=180/Math.PI;
-let fwdH=[];
+let fwdH=[],uS=[];
 // 拍頭速度向量 = ω × r（r 沿手機頂端），轉到世界座標，取水平方向與仰角
 function pathAt(r){
   const a=(lastO.a||0)*D2R,b=(lastO.b||0)*D2R,g=(lastO.g||0)*D2R;
