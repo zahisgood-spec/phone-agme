@@ -47,15 +47,12 @@ button:active{background:var(--blue)}
   <button id="cal" hidden>校正（握直後按）</button>
 </div>
 
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 (()=>{
 const $=s=>document.querySelector(s), clamp=(v,a=-1,b=1)=>Math.max(a,Math.min(b,v));
 const hash=location.hash.slice(1), isPhone=/^p\d{4}$/.test(hash);
-async function join(name){
-  try{ if(!window.claude) return null; const r=await claude.use('room'); return r?await r.join(name):null; }
-  catch(e){ return null; }
-}
 isPhone?phoneMode():screenMode();
 
 /* ---------------- 手機端：傳送傾斜、播放音效與震動 ---------------- */
@@ -68,11 +65,18 @@ function phoneMode(){
       if(D&&D.requestPermission){ const r=await D.requestPermission(); if(r!=='granted'){say('請允許動作與方向感測');return;} }
     }catch(e){}
     say('連線中…');
-    room=await join('saber-'+code);
-    if(!room){ say('無法連線：手機需登入與電腦相同的 Claude 帳號。'); return; }
+    try{
+      if(typeof Peer==='undefined') throw 0;
+      const peer=new Peer();
+      room=await new Promise((ok,no)=>{
+        peer.on('open',()=>{ const cn=peer.connect('saber-'+code,{reliable:false}); cn.on('open',()=>ok(cn)); });
+        peer.on('error',no); setTimeout(no,10000);
+      });
+      room.on('close',()=>say('與電視連線中斷，請重新掃描 QR code。'));
+    }catch(e){ say('無法連線，請確認電視端已開啟、代碼正確。'); return; }
     initAudio();
     addEventListener('deviceorientation',e=>{ if(e.gamma==null)return; got=true; g=e.gamma; b=e.beta; });
-    room.on('hit',m=>{ const k=m.data&&m.data.k; if(navigator.vibrate)navigator.vibrate(k==='cut'?30:k==='bomb'?250:90); sfx(k); });
+    room.on('data',k=>{ if(navigator.vibrate)navigator.vibrate(k==='cut'?30:k==='bomb'?250:90); sfx(k); });
     $('#go').hidden=true; $('#cal').hidden=false;
     setInterval(tick,33);
     say('已連線！直立握住手機揮動，握直後可按校正。');
@@ -80,7 +84,7 @@ function phoneMode(){
   };
   $('#cal').onclick=()=>{ g0=g; b0=b; };
   function tick(){
-    room.presence({role:'phone',sx:+clamp((g-g0)/55).toFixed(3),sy:+clamp((b-b0)/55).toFixed(3)}).catch(()=>{});
+    if(room.open) room.send({sx:+clamp((g-g0)/55).toFixed(3),sy:+clamp((b-b0)/55).toFixed(3)});
     const sp=Math.hypot(g-lg,b-lb); lg=g; lb=b;
     if(humG){ humG.gain.setTargetAtTime(0.03+Math.min(sp/18,1)*0.12,ac.currentTime,0.05); hum.frequency.setTargetAtTime(82+Math.min(sp,30)*3,ac.currentTime,0.05); }
   }
@@ -105,7 +109,8 @@ function phoneMode(){
 
 /* ---------------- 電腦/電視端：遊戲主體 ---------------- */
 function screenMode(){
-  const cv=$('#cv'),c=cv.getContext('2d'),code=String(1000+Math.floor(Math.random()*9000));
+  const cv=$('#cv'),c=cv.getContext('2d');
+  let code=null,peer=null;
   let W,H,room=null,phoneP=null,mode='menu';
   let cur={sx:0,sy:0.2},pt={sx:0,sy:0.2},tip={x:0,y:0},sp=0,trail=[];
   let targets=[],parts=[],score=0,combo=0,lives=3,spawnT=0,elapsed=0;
@@ -113,20 +118,34 @@ function screenMode(){
   function rs(){ const d=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*d; cv.height=H*d; c.setTransform(d,0,0,d,0,0); }
   addEventListener('resize',rs); rs();
 
-  $('#code').textContent=code;
-  const url=location.href.split('#')[0]+'#p'+code;
-  try{ new QRCode($('#qr'),{text:url,width:180,height:180}); }catch(e){ $('#qr').textContent=url; $('#qr').style.color='#000'; }
-
-  (async()=>{
-    room=await join('saber-'+code);
-    if(!room){ $('#st').textContent='無法即時連線，可先用滑鼠或手指試玩'; return; }
-    room.onPeers(()=>{
-      const p=room.peers().find(x=>!x.isMe&&x.presence&&x.presence.role==='phone');
-      phoneP=p?p.presence:null;
-      const st=$('#st'); st.classList.toggle('ok',!!p);
-      st.textContent=p?'手機已連線 ✓':'手機掃描 QR code，直立握住當光劍';
+  function setP(p){
+    phoneP=p; const st=$('#st'); st.classList.toggle('ok',!!p);
+    st.textContent=p?'手機已連線 ✓':'手機掃描 QR code，直立握住當光劍';
+  }
+  function mk(){
+    try{ peer&&peer.destroy(); }catch(e){}
+    if(typeof Peer==='undefined'){ $('#st').textContent='連線元件沒有載入，請確認網路。可先用滑鼠或手指試玩'; return; }
+    code=String(1000+Math.floor(Math.random()*9000));
+    peer=new Peer('saber-'+code);
+    peer.on('open',()=>{
+      $('#code').textContent=code; $('#qr').innerHTML='';
+      const url=location.href.split('#')[0]+'#p'+code;
+      try{ new QRCode($('#qr'),{text:url,width:180,height:180}); }catch(e){ $('#qr').textContent=url; $('#qr').style.color='#000'; }
     });
-  })();
+    peer.on('connection',cn=>{
+      if(room&&room.open){ try{room.close();}catch(e){} }
+      room=cn;
+      cn.on('open',()=>setP({sx:0,sy:0}));
+      cn.on('data',d=>{ if(d&&typeof d.sx==='number'){ if(!phoneP)setP(d); else phoneP=d; } });
+      cn.on('close',()=>{ if(room===cn)setP(null); });
+    });
+    peer.on('disconnected',()=>{ try{peer.reconnect();}catch(e){} });
+    peer.on('error',e=>{
+      if(e.type==='unavailable-id') mk();
+      else $('#st').textContent='連線服務異常（'+e.type+'），可先用滑鼠或手指試玩';
+    });
+  }
+  mk();
 
   addEventListener('pointermove',e=>{
     if(phoneP)return;
@@ -144,7 +163,7 @@ function screenMode(){
     const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((px-a.x)*dx+(py-a.y)*dy)/(dx*dx+dy*dy),0,1);
     return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
   }
-  const fb=k=>{ if(room)room.emit('hit',{k}).catch(()=>{}); };
+  const fb=k=>{ if(room&&room.open)room.send(k); };
 
   function burst(x,y,col){
     for(let i=0;i<22;i++){ const a=Math.random()*6.28,v=150+Math.random()*350;
