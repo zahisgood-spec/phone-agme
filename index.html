@@ -209,22 +209,25 @@ function onM(e){
   const ac_=e.acceleration;if(ac_&&ac_.y!=null)accMax=Math.max(accMax,ac_.y); // 朝手機頂端（前方）的線性加速度
   const dps=Math.hypot(r.alpha,r.beta,r.gamma);
   const v=dps*Math.PI/180*S.r;cur=v;
-  if(conn&&t-lastLive>50){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)})}
+  if(conn&&t-lastLive>40){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)});send({t:'rk',y:Math.round(aim.y),p:Math.round(aim.p),v:Math.round(v*3.6),u:+pathAt(r).u.toFixed(1)})} // 即時傳手的姿態，電視上的球拍跟著動
   buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
   const trig=S.trig/3.6;
   if(!swinging&&v<trig*.3){riseT=t;accMax=0}
   if(v>trig){
-    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g,...pathAt(r)}}if(dps>=SAT)satHit=true;
+    swinging=true;const pa=pathAt(r),m=Math.hypot(pa.vE,pa.vN,pa.vU)||1,w=v**4; // 以速度加權平均整段揮拍方向，比單一峰值點穩定
+    swS.E+=pa.vE/m*w;swS.N+=pa.vN/m*w;swS.U+=pa.vU/m*w;
+    if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g,...pa}}if(dps>=SAT)satHit=true;
   }else if(swinging&&v<peak*.6){
     if(t-lastHit>350){lastHit=t;fire(peak,satHit)}
-    swinging=false;peak=0;satHit=false;
+    swinging=false;peak=0;satHit=false;swS={E:0,N:0,U:0};
   }
 }
 
 function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
-  const rel=learnFwd(pAim.h||0),el=(pAim.e||0)*R2D;
+  const hh=Math.atan2(swS.E,swS.N),ee=Math.atan2(swS.U,Math.hypot(swS.E,swS.N));
+  const rel=learnFwd(hh),el=ee*R2D;
   uS.push(Math.sign(pAim.u||0));if(uS.length===5)S.lefty=uS.reduce((x,y)=>x+y,0)<0; // 前 5 拍多數方向視為正拍，自動判斷慣用手
   const side=pickSide()||(((pAim.u||0)*(S.lefty?-1:1))>0?'fh':'bh');
   const ro=Math.max(-40,Math.min(40,(el-10)*1.2)); // 由低往高揮＝上旋，由高往低＝切球
@@ -305,13 +308,14 @@ function onO(e){
   lastO={a:e.alpha,b:e.beta,g:e.gamma||0,yaw,pit};const tt=performance.now();ob.push([tt,e.beta,e.gamma||0]);while(ob.length&&tt-ob[0][0]>1500)ob.shift();
   if(!cen)cen={y:yaw,p:pit};
   let d=yaw-cen.y;d=((d+540)%360)-180;
+  if(!on||cur<.6){cen.y+=d*.004;cen.p+=(pit-cen.p)*.004;d*=.996} // 手不動時慢慢把目前位置當中心，避免漂移
   aim={y:d,p:pit-cen.p};
   const t=performance.now();
   if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
 }
 const CT=['① 確立正前方','② 記錄正拍姿勢','③ 記錄反拍姿勢','重新校準'];
 const D2R=Math.PI/180,R2D=180/Math.PI;
-let fwdH=[],uS=[];
+let fwdH=[],uS=[],swS={E:0,N:0,U:0};
 // 拍頭速度向量 = ω × r（r 沿手機頂端），轉到世界座標，取水平方向與仰角
 function pathAt(r){
   const a=(lastO.a||0)*D2R,b=(lastO.b||0)*D2R,g=(lastO.g||0)*D2R;
@@ -321,7 +325,7 @@ function pathAt(r){
   const vd=[-wz*L,0,wx*L];
   const vE=R[0][0]*vd[0]+R[0][2]*vd[2],vN=R[1][0]*vd[0]+R[1][2]*vd[2],vU=R[2][0]*vd[0]+R[2][2]*vd[2];
   const u=R[2][0]*wx+R[2][1]*wy+R[2][2]*wz; // 繞垂直軸的轉速，正負號區分正反拍
-  return{h:Math.atan2(vE,vN),e:Math.atan2(vU,Math.hypot(vE,vN)),u};
+  return{h:Math.atan2(vE,vN),e:Math.atan2(vU,Math.hypot(vE,vN)),u,vE,vN,vU};
 }
 const wrap=x=>((x+Math.PI*3)%(Math.PI*2))-Math.PI;
 // 自動找出「電視在哪個方向」：多次揮拍方向的圓形平均
