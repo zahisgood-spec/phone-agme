@@ -64,7 +64,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
 <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt">
   <div class="box cast">
     <h2 id="gt">先連到電視或電腦</h2>
-    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。同一個 Wi-Fi 下，開啟這頁會自動尋找電視。</p>
+    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。同一個 Wi-Fi 下，開啟這頁會自動尋找電視。雙人對戰時，兩支手機都用同樣方式連到同一台電視。</p>
     <label for="code" style="font-size:15px">電視上的代碼</label>
     <div class="line">
       <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="4 位數" autocomplete="off">
@@ -82,6 +82,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
     <button class="go" data-pm="rally">對打</button>
     <button class="go" data-pm="speed">速度挑戰</button>
     <button class="go" data-pm="rhythm">節奏揮拍</button>
+    <button class="go" data-pm="duel">雙人對戰</button>
   </section>
   <section id="play" hidden>
     <h1 id="pt">準備好了</h1>
@@ -166,7 +167,8 @@ const $=id=>document.getElementById(id);
 const S={r:.85,trig:22,sport:'tennis',rally:false,lefty:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
-let conn=null,peer=null,lastLive=0;
+let conn=null,peer=null,lastLive=0,slot=0,kicked=false;
+const CID=(()=>{const r=Math.random().toString(36).slice(2,10);try{let c=sessionStorage.getItem('swm_cid');if(!c){c=r;sessionStorage.setItem('swm_cid',c)}return c}catch(e){return r}})();
 let aim={y:0,p:0},pAim={y:0,p:0,b:0,g:0},cen=null,lastAim=0,lastAv=0;
 let cal={fh:null,bh:null},calStep=0,lastO={b:0,g:0,yaw:0,pit:0},ob=[],accMax=0,holding=false;
 let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
@@ -194,11 +196,13 @@ function stop(){
   try{wl&&wl.release()}catch(e){}
   msg('已停止。');
 }
-let chosen='rally';const NM={rally:'對打',speed:'速度挑戰',rhythm:'節奏揮拍'};
+let chosen='rally';const NM={rally:'對打',speed:'速度挑戰',rhythm:'節奏揮拍',duel:'雙人對戰'};
+function onId(n){slot=n;$('cst').textContent='已連線（玩家 '+n+'）';cu('已連線到電視，你是玩家 '+n+'。');
+  if(n===2){chosen='duel';$('pt').textContent='雙人對戰・玩家 2';$('pk').textContent='--';msg('按「開始」，然後自然揮拍。等玩家 1 選好「雙人對戰」就會開打。');view('play')}}
 function view(v){$('modes').hidden=v!=='modes';$('play').hidden=v!=='play'}
-document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{chosen=b.dataset.pm;$('pt').textContent=NM[chosen];$('pk').textContent='--';msg('按「開始」，然後自然揮拍。');view('play')});
-$('go').onclick=async()=>{if(on)return;await start();if(on)send({t:'mode',m:chosen})};
-$('end').onclick=()=>{if(on)stop();send({t:'mode',m:'menu'});view('modes')};
+document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{chosen=b.dataset.pm;$('pt').textContent=NM[chosen];$('pk').textContent='--';msg(chosen==='duel'?'按「開始」，等另一位玩家用手機連上電視就會開打。':'按「開始」，然後自然揮拍。');view('play')});
+$('go').onclick=async()=>{if(on)return;await start();if(on&&slot!==2)send({t:'mode',m:chosen})};
+$('end').onclick=()=>{if(on)stop();if(slot===2)return;send({t:'mode',m:'menu'});view('modes')};
 
 function onM(e){
   const r=e.rotationRate;if(!r||r.alpha==null)return;
@@ -294,9 +298,9 @@ function castConnect(tid,onFail){
   let ok=false;
   peer.on('open',()=>{
     const c=peer.connect(tid,{reliable:true});
-    c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);view('modes');send({t:'sport',sport:S.sport})});
-    c.on('data',d=>{if(!d)return;if(d.t==='cue')buzz(25);else if(d.t==='hit')buzz(d.q===2?90:d.q===1?60:35)});
-    c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
+    c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;send({t:'hello',cid:CID});cu('已連線到電視。');$('cst').textContent='已連線';gate(false);view('modes');send({t:'sport',sport:S.sport})});
+    c.on('data',d=>{if(!d)return;if(d.t==='cue')buzz(25);else if(d.t==='hit')buzz(d.q===2?90:d.q===1?60:35);else if(d.t==='id')onId(d.n);else if(d.t==='full')kicked=true});
+    c.on('close',()=>{if(conn===c){conn=null;slot=0;$('cst').textContent='未連線';cu(kicked?'電視上已經有兩位玩家了。':'連線已中斷，請重新連線。',1);kicked=false;if(on)stop();gate(true)}});
   });
   peer.on('error',e=>onFail&&(e.type==='peer-unavailable'||!ok)?fail():cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
   setTimeout(()=>{if(!ok){if(onFail)fail();else cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)}},onFail?6000:12000);

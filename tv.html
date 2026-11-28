@@ -73,23 +73,34 @@ function mkPeer(fresh){
     else $('pst').textContent='連線服務異常（'+e.type+'），請重新整理頁面。';
   });
 }
+const PS=[0,1].map(()=>({conn:null,cid:null,rk:null,aim:{y:0,p:0},live:0,liveT:0}));
+const pOn=i=>!!(PS[i].conn&&PS[i].conn.open);
+function sync(){linked=pOn(0);const any=pOn(0)||pOn(1);$('pair').style.display=any?'none':'flex';if(!any)$('pst').textContent='手機已中斷，請重新連線。'}
+function assign(cn,cid){ // 第一支連上的是玩家 1，第二支是玩家 2；同一支手機重連會回到原位
+  let s=cid?PS.findIndex(p=>p.cid===cid):-1;
+  if(s<0)s=PS.findIndex((p,i)=>!pOn(i));
+  if(s<0){try{cn.send({t:'full'});setTimeout(()=>cn.close(),300)}catch(e){}return}
+  const old=PS[s].conn;PS[s].conn=cn;PS[s].cid=cid||null;cn._slot=s;
+  if(old&&old!==cn)try{old.close()}catch(e){}
+  try{cn.send({t:'id',n:s+1})}catch(e){}
+  sync();
+}
 window.onConn=function(cn){
-  {
-    if(conn&&conn.open)try{conn.close()}catch(e){}
-    conn=cn;
-    cn.on('open',()=>{linked=true;$('pair').style.display='none'});
-    cn.on('data',onData);
-    cn.on('close',()=>{linked=false;$('pst').textContent='手機已中斷，請重新連線。';$('pair').style.display='flex'});
-  }
+  cn._slot=null;
+  setTimeout(()=>{if(cn._slot==null&&cn.open)assign(cn,null)},1500);
+  cn.on('data',d=>{if(!d)return;if(d.t==='hello'){if(cn._slot==null)assign(cn,d.cid);return}if(cn._slot!=null)onData(d,cn._slot)});
+  cn.on('close',()=>{const s=cn._slot;if(s!=null&&PS[s].conn===cn){PS[s].conn=null;PS[s].rk=null;if(s===0)rk=null;sync()}});
 };
-function onData(d){
-  if(!d)return;
-  if(d.t==='live'){live=d.kmh;liveT=performance.now()}
-  else if(d.t==='swing')swing(d);
-  else if(d.t==='mode')setMode(d.m);
-  else if(d.t==='sport'&&SP[d.sport])sport=d.sport;
-  else if(d.t==='aim')aim={y:d.y,p:d.p};
-  else if(d.t==='rk')rk={y:d.y,p:d.p,v:d.v,u:d.u,A:d.a||null,N:d.n||null,t:performance.now()};
+function onData(d,s){
+  if(!d)return;const p=PS[s];
+  if(d.t==='live'){p.live=d.kmh;p.liveT=performance.now();if(s===0){live=d.kmh;liveT=p.liveT}}
+  else if(d.t==='swing'){if(s===0)swing(d);else if(mode==='duel'){ac();duelSwing(1,d)}}
+  else if(d.t==='rk'){const o={y:d.y,p:d.p,v:d.v,u:d.u,A:d.a||null,N:d.n||null,t:performance.now()};p.rk=o;if(s===0)rk=o}
+  else if(s===0){
+    if(d.t==='mode')setMode(d.m);
+    else if(d.t==='sport'&&SP[d.sport])sport=d.sport;
+    else if(d.t==='aim')aim={y:d.y,p:d.p};
+  }
 }
 $('skip').onclick=()=>{ac();$('pair').style.display='none'};
 let room;
@@ -134,23 +145,27 @@ const hIn=p=>p<=PB?1.1*(1-p/PB)+2.2*Math.sin(Math.PI*p/PB):1.35*Math.sin(Math.PI
 /* ---------- 狀態 ---------- */
 let mode='menu',G={},parts=[],rk=null,aim={y:0,p:0};
 const MENU=[
-  {id:'rally',n:'對打',d:['球進入圓圈時揮拍','對面有對手回球，打出好球讓他接不到']},
-  {id:'speed',n:'速度挑戰',d:['連揮 5 次','比誰的拍頭速度最快']},
-  {id:'rhythm',n:'節奏揮拍',d:['跟著節拍揮拍','抓準每一拍，連擊加分']}
+  {id:'rally',n:'對打',d:['球進入圓圈時揮拍','打到對手接不到']},
+  {id:'speed',n:'速度挑戰',d:['連揮 5 次','比誰的拍頭最快']},
+  {id:'rhythm',n:'節奏揮拍',d:['跟著節拍揮拍','抓準每一拍連擊']},
+  {id:'duel',n:'雙人對戰',d:['兩支手機對打','分割畫面各看各的','先得 7 分獲勝']}
 ];
+const MX=i=>40+i*305,MW=290;
 function setMode(m){
   mode=m;parts=[];
-  if(m==='rally')initRally();else if(m==='speed')initSpeed();else if(m==='rhythm')initRh();
+  if(m==='rally')initRally();else if(m==='speed')initSpeed();else if(m==='rhythm')initRh();else if(m==='duel')initDuel();
+  applyFence();
 }
 function say(t){G.txt=t;G.txtT=1}
 function burst(x,y,n){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=80+Math.random()*260;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-60,l:.6})}}
 
-function tell(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
+function tell(o,i){try{const c=PS[i||0].conn;c&&c.open&&c.send(o)}catch(e){}}
 function swing(d){
   ac();
   if(mode==='rally')rallySwing(d);
   else if(mode==='speed')speedSwing(d);
   else if(mode==='rhythm')rhythmSwing(d);
+  else if(mode==='duel')duelSwing(0,d);
 }
 
 /* ================= 3D 世界（Three.js） ================= */
@@ -306,15 +321,15 @@ function buildCourt(){
     // 玻璃牆：只做遠端與兩側，近端不擋視線
     const gm=new THREE.MeshBasicMaterial({color:'#bfe3ff',transparent:true,opacity:.13,side:THREE.DoubleSide,depthWrite:false});
     const em=new THREE.LineBasicMaterial({color:'#d7ecff',transparent:true,opacity:.7});
-    const wall=(w,h,x,z,ry)=>{const geo=new THREE.PlaneGeometry(w,h),m=new THREE.Mesh(geo,gm);m.position.set(x,h/2,z);m.rotation.y=ry;grp.add(m);const e=new THREE.LineSegments(new THREE.EdgesGeometry(geo),em);e.position.copy(m.position);e.rotation.y=ry;grp.add(e)};
-    wall(D.W,4,0,-hl,0);wall(D.L,3.2,-hwid,0,Math.PI/2);wall(D.L,3.2,hwid,0,Math.PI/2);
+    const wall=(w,h,x,z,ry)=>{const geo=new THREE.PlaneGeometry(w,h),m=new THREE.Mesh(geo,gm);m.position.set(x,h/2,z);m.rotation.y=ry;grp.add(m);const e=new THREE.LineSegments(new THREE.EdgesGeometry(geo),em);e.position.copy(m.position);e.rotation.y=ry;grp.add(e);return[m,e]};
+    wall(D.W,4,0,-hl,0).forEach(o=>o.userData.endFence=true);wall(D.L,3.2,-hwid,0,Math.PI/2);wall(D.L,3.2,hwid,0,Math.PI/2);
     [[-hwid,-hl],[hwid,-hl],[-hwid,hl],[hwid,hl]].forEach(c=>{const p=new THREE.Mesh(new THREE.BoxGeometry(.08,3.2,.08),lam('#8fa3ad'));p.position.set(c[0],1.6,c[1]);p.castShadow=true;grp.add(p)});
   }else{
     // 圍網（遠端與兩側）
     const fm=new THREE.MeshLambertMaterial({color:'#17503b',side:THREE.DoubleSide}),tm=lam('#d8e4dc');
     const fz=hl+(sport==='tennis'?5.5:4.5),fx=hwid+(sport==='tennis'?4:3.5),len=D.L+fz-4;
     const far=new THREE.Mesh(new THREE.PlaneGeometry(fx*2,3.2),fm);far.position.set(0,1.6,-fz);grp.add(far);
-    const ft=new THREE.Mesh(new THREE.BoxGeometry(fx*2,.08,.05),tm);ft.position.set(0,3.2,-fz);grp.add(ft);
+    const ft=new THREE.Mesh(new THREE.BoxGeometry(fx*2,.08,.05),tm);ft.position.set(0,3.2,-fz);grp.add(ft);far.userData.endFence=ft.userData.endFence=true;
     [-1,1].forEach(s=>{
       const sd=new THREE.Mesh(new THREE.PlaneGeometry(len,3.2),fm);sd.rotation.y=Math.PI/2;sd.position.set(s*fx,1.6,-fz+len/2);grp.add(sd);
       const st=new THREE.Mesh(new THREE.BoxGeometry(.05,.08,len),tm);st.position.set(s*fx,3.2,-fz+len/2);grp.add(st);
@@ -328,6 +343,7 @@ function buildCourt(){
     }
   }
   if(ballMesh){ballMesh.material.map=ballTex();ballMesh.material.needsUpdate=true}
+  applyFence();
 }
 
 /* 球在世界中的位置（公尺）。y 是球心高度。 */
@@ -357,6 +373,7 @@ function poseQ(A,Nn,out){
 function update3D(now,dt){
   if(!R3)return;
   if(builtSport!==sport)buildCourt();
+  if(mode==='duel'){updDuel3D(now,dt);return}
   const D=DM(),hw=D.hw,hl=D.L/2,t=now/1000,rally=mode==='rally'&&G.ph!==undefined;
   const live=!!(rk&&rk.A&&rk.N&&now-rk.t<600);
 
@@ -663,11 +680,11 @@ function drawMenu(){
   T('把手機當球拍，在大螢幕上打球',640,190,28,MUTE,'center',500);
   T('場地：'+SP[sport]+'（在手機選擇，或按 S 切換）',640,226,22,INK,'center',500);
   MENU.forEach((m,i)=>{
-    const x=90+i*370,y=250;
-    rr(x,y,340,300,22,PANEL,LINE);
-    T(m.n,x+32,y+62,44,BALL);
-    m.d.forEach((s,j)=>T(s,x+32,y+140+j*40,24,INK,'left',500));
-    T('按 '+(i+1)+'，或點一下',x+32,y+252,20,MUTE,'left',500);
+    const x=MX(i),y=250;
+    rr(x,y,MW,300,22,PANEL,LINE);
+    T(m.n,x+28,y+62,44,BALL);
+    m.d.forEach((s,j)=>T(s,x+28,y+140+j*38,23,INK,'left',500));
+    T('按 '+(i+1)+'，或點一下',x+28,y+262,20,MUTE,'left',500);
   });
   T('手機畫面上的按鈕也能選遊戲。沒有手機時，空白鍵模擬揮拍，方向鍵模擬瞄準。',640,640,22,MUTE,'center',500);
 }
@@ -675,18 +692,182 @@ cv.addEventListener('pointerdown',e=>{
   ac();if(mode!=='menu')return;
   const s=Math.min(innerWidth/W,innerHeight/H),ox=(innerWidth-W*s)/2,oy=(innerHeight-H*s)/2;
   const x=(e.clientX-ox)/s,y=(e.clientY-oy)/s;
-  MENU.forEach((m,i)=>{const bx=90+i*370;if(x>bx&&x<bx+340&&y>250&&y<550)setMode(m.id)});
+  MENU.forEach((m,i)=>{const bx=MX(i);if(x>bx&&x<bx+MW&&y>250&&y<550)setMode(m.id)});
 });
 addEventListener('keydown',e=>{
   ac();
-  if(e.key==='1')setMode('rally');else if(e.key==='2')setMode('speed');else if(e.key==='3')setMode('rhythm');
+  if(e.key==='1')setMode('rally');else if(e.key==='2')setMode('speed');else if(e.key==='3')setMode('rhythm');else if(e.key==='4')setMode('duel');
   else if(e.key==='Escape'||e.key==='m')setMode('menu');
   else if(e.key===' '){e.preventDefault();const k=60+Math.random()*60;swing({kmh:k,ball:k*1.2})}
   else if(e.key==='s'){const k=Object.keys(SP);sport=k[(k.indexOf(sport)+1)%k.length]}
   else if(e.key==='f'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen&&document.documentElement.requestFullscreen()}
-  else if(mode==='rally'&&e.key.startsWith('Arrow')){e.preventDefault();if(e.key==='ArrowLeft')aim.y-=4;if(e.key==='ArrowRight')aim.y+=4;if(e.key==='ArrowUp')aim.p+=4;if(e.key==='ArrowDown')aim.p-=4}
+  else if(mode==='duel'&&e.key==='Enter'){e.preventDefault();if(G.lobby)G.kb2=true;else{const k=60+Math.random()*60;duelSwing(1,{kmh:k,ball:k*1.2})}}
+  else if((mode==='rally'||mode==='duel')&&e.key.startsWith('Arrow')){e.preventDefault();if(e.key==='ArrowLeft')aim.y-=4;if(e.key==='ArrowRight')aim.y+=4;if(e.key==='ArrowUp')aim.p+=4;if(e.key==='ArrowDown')aim.p-=4}
   else if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&mode==='rhythm'){G.lat+=e.key==='ArrowRight'?10:-10;ls.set('lat',G.lat)}
 });
+
+
+/* ================= 雙人對戰（兩支手機，分割畫面，各看各的視角） =================
+   玩家 1 在 +z、玩家 2 在 −z（藍色），各自的鏡頭在自己身後。球彈起後進入圓圈時揮拍，揮拍方向決定落點；對方沒接到、或打出界／掛網就失分。 */
+const W0D=.42,W1D=1.12,TARGET=7,P2C='#9ecbff';
+const getRk=i=>i?PS[1].rk:rk,getAim=i=>i?PS[1].aim:aim,getLive=i=>i?PS[1].live:live,getLiveT=i=>i?PS[1].liveT:liveT;
+const DPOS=[{x:0,z:0,init:false},{x:0,z:0,init:false}];
+let DQ=null,DI=[false,false],dcP,dcL,dSz,dcInit=false;
+function applyFence(){if(courtG)courtG.traverse(o=>{if(o.userData&&o.userData.endFence)o.visible=mode!=='duel'})}
+function say2(i,s){G.tx[i]=s;G.txT[i]=1}
+function initDuel(){const k=!!G.kb2;G={sc:[0,0],srv:0,ph:'wait',t:1.2,b:null,rally:0,tx:['',''],txT:[0,0],kmh:[0,0],hit:[null,null],over:false,win:-1,overT:0,freeze:0,kb2:k,lobby:!(pOn(1)||k)}}
+function duelBall(){
+  const b=G.b;if(!b)return null;const k=b.k;
+  if(b.ph==='fly')return{x:lerp(b.S.x,b.T.x,k),y:lerp(b.S.y,BR,k)+b.A*4*k*(1-k),z:lerp(b.S.z,b.T.z,k)};
+  if(b.ph==='bounce')return{x:lerp(b.T.x,b.R.x,k),y:BR+1.35*Math.sin(Math.PI*Math.min(k,1.15)*.85),z:lerp(b.T.z,b.R.z,k)};
+  const r=b.rk;return{x:b.R.x+b.vx*r,y:BR+Math.abs(Math.sin(r*6))*.45*Math.exp(-r*2.2),z:b.R.z+b.vz*r};
+}
+function duelFeed(s){ // 發球：球在發球者面前彈起，發球者揮拍把它打出去
+  const D=DM(),sg=s?-1:1,x0=(Math.random()*2-1)*.25*D.hw;
+  G.ph='play';G.rally=0;say2(s,'發球！');
+  G.b={ph:'bounce',k:0,bd:1.15,fd:1,T:{x:x0,z:sg*(D.L/2-3.2)},R:{x:x0,z:sg*(D.L/2+.55)},rc:s,hitter:-1,cued:false};
+}
+function duelPoint(w,why){
+  if(G.ph!=='play')return;
+  G.sc[w]++;G.ph='point';G.t=1.7;G.tx[w]='得分！';G.txT[w]=1.6;if(why){G.tx[1-w]=why;G.txT[1-w]=1.6}
+  tone(w?700:880,.2,.25,'triangle');setTimeout(()=>tone(1175,.2,.2,'triangle'),120);
+}
+function duelSwing(i,d){
+  if(G.over){if(G.overT<=0)initDuel();return}
+  if(G.lobby||G.ph!=='play')return;
+  const b=G.b;if(!b||b.ph!=='bounce'||b.rc!==i)return;
+  if(b.k<W0D){say2(i,'太早，揮空');tone(200,.08,.1);return}
+  const D=DM(),hw=D.hw,hl=D.L/2,sg=i?-1:1,B=duelBall();
+  const tt=clamp((b.k-W0D)/(W1D-W0D),0,1),q=d.kmh>90?2:d.kmh>55?1:0,am=getAim(i);
+  const L=aimPt({y:d.ya!=null?d.ya:am.y,p:d.pi!=null?d.pi:am.p});
+  L.f=clamp(L.f-(Math.sign(sg*B.x)||1)*.5*(1-2*tt),-1.3,1.3);               // 提早＝斜線，晚點＝直線
+  const sp=clamp((d.ro||0)/40,-1,1);L.c-=.05*sp;L.f=soft(L.f);if(L.c>.5&&L.c<=.58)L.c=.5;if(L.c<0&&L.c>=-.06)L.c=0;
+  const side=(d.sd==='fh'?'正拍':d.sd==='bh'?'反拍':'')+(sp>.3?' 上旋':sp<-.3?' 切球':'');
+  const fault=Math.abs(L.f)>1?'出界':L.c<0?'太遠，出界':L.c>.5+.04*sp?'掛網':'';
+  const Tx=sg*L.f*hw,Tz=fault==='掛網'?sg*.45:-sg*(.5-L.c)*D.L;           // 玩家 2 的左右與前後都是鏡像
+  const fd=Math.max(.5,1.1-d.kmh/220)*(1-.3*sp),bd=clamp(1.02-(d.kmh-60)/320-G.rally*.012,.62,1.05);
+  const S={x:B.x,y:B.y,z:B.z},dz=S.z-Tz,kn=Math.abs(dz)>.01?clamp(S.z/dz,.05,.95):.5;
+  const A=fault==='掛網'?.5:clamp((D.net+.4+.25*sp-S.y*(1-kn))/(4*kn*(1-kn)),.9,10);
+  const len=Math.hypot(Tx-S.x,Tz-S.z)||1,rc=1-i,rz=Tz+(Tz-S.z)/len*2.4;
+  const R={x:clamp(Tx+(Tx-S.x)/len*2.2,-hw*1.35,hw*1.35),z:rc?clamp(rz,-(hl+2.4),-1.6):clamp(rz,1.6,hl+2.4)};
+  G.b={ph:'fly',k:0,fd,bd,S,T:{x:Tx,z:Tz},A,R,rc,hitter:i,fault,cued:false};
+  G.hit[i]={t0:performance.now(),B,dir:(d.sd==='bh'?1:-1)*sg};G.kmh[i]=d.ball||d.kmh;G.freeze=.06;
+  shk=.05+.03*q;burst3(B.x,B.y,B.z,[8,16,28][q]);tell({t:'hit',q},i);tone(1400,.04,.2,'square');
+  if(fault){say2(i,fault);tone(150,.25,.2,'sawtooth');return}
+  G.rally++;say2(i,['勉強 ','好球 ','完美！ '][q]+side);tone([520,660,880][q],.14,.25,'triangle');
+}
+function updDuel(dt){
+  for(let i=0;i<2;i++)if(G.txT[i]>0)G.txT[i]-=dt*1.2;
+  G.lobby=!(pOn(1)||G.kb2);if(G.lobby)return;                      // 玩家 2 沒連上就暫停
+  if(G.freeze>0){G.freeze-=dt;return}
+  if(G.over){if(G.overT>0)G.overT-=dt;return}
+  if(G.ph==='wait'){G.t-=dt;if(G.t<=0)duelFeed(G.srv);return}
+  const b=G.b;
+  if(b){
+    if(b.ph==='fly'){
+      b.k+=dt/b.fd;
+      if(b.k>=1){b.k=1;tone(330,.08,.12);burst3(b.T.x,.06,b.T.z,6);
+        if(b.fault){const f=b.fault==='掛網'?.15:.45;b.ph='roll';b.rk=0;b.R={x:b.T.x,z:b.T.z};b.vx=(b.T.x-b.S.x)/b.fd*f;b.vz=(b.T.z-b.S.z)/b.fd*f;duelPoint(1-b.hitter,b.fault)}
+        else{b.ph='bounce';b.k=0}}
+    }else if(b.ph==='bounce'){
+      b.k+=dt/b.bd;
+      if(!b.cued&&b.k>=W0D){b.cued=true;tell({t:'cue'},b.rc)}
+      if(b.k>=W1D){ // 沒接到
+        b.vx=(b.R.x-b.T.x)/b.bd;b.vz=(b.R.z-b.T.z)/b.bd;b.R={x:lerp(b.T.x,b.R.x,b.k),z:lerp(b.T.z,b.R.z,b.k)};b.ph='roll';b.rk=0;
+        tone(120,.25,.15,'sawtooth');duelPoint(1-b.rc,'漏接');
+      }
+    }else if(b.ph==='roll'){b.rk+=dt;if(b.rk>1.3)G.b=null}
+  }
+  if(G.ph==='point'){G.t-=dt;if(G.t<=0){
+    if(G.sc[0]>=TARGET||G.sc[1]>=TARGET){G.over=true;G.win=G.sc[0]>G.sc[1]?0:1;G.overT=1.4;tone(988,.4,.25,'triangle')}
+    else{G.srv=1-G.srv;G.ph='wait';G.t=.9;G.b=null}}}
+}
+function updDuel3D(now,dt){
+  const D=DM(),hw=D.hw,hl=D.L/2,b=G.b,B=duelBall();
+  if(!DQ){DQ=[new THREE.Quaternion(),new THREE.Quaternion()];dcP=[new THREE.Vector3(),new THREE.Vector3()];dcL=[new THREE.Vector3(),new THREE.Vector3()];dSz=new THREE.Vector2()}
+  const PU=[{g:plG,r:plR,a:armPR,l:armPL},{g:opG,r:opR,a:armOR,l:armOL}];let wave=false;
+  for(let i=0;i<2;i++){
+    const sg=i?-1:1,u=PU[i],P=DPOS[i];
+    let tx=0,tz=sg*(hl+1.35),kk=3.5;
+    if(B&&b.ph==='bounce'&&b.rc===i&&b.k>.2){tx=clamp(B.x-sg*.32,-hw*1.3,hw*1.3);tz=sg*clamp(sg*B.z+.9,zC(.84),hl+2.6);kk=9}
+    else if(b&&b.ph==='fly'&&b.hitter===i){tx=P.x;tz=P.z}
+    if(!P.init){P.x=0;P.z=tz;P.init=true}
+    const ak=1-Math.exp(-dt*kk);P.x+=(tx-P.x)*ak;P.z+=(tz-P.z)*ak;
+    u.g.position.set(P.x,Math.sin(now/500+i)*.006,P.z);
+    const r=getRk(i),lv=!!(r&&r.A&&r.N&&now-r.t<600),am=getAim(i);   // 玩家 2 面向 +z，座標旋轉 180°
+    if(lv){tA.set(sg*r.A[0],r.A[2],-sg*r.A[1]);tN.set(sg*r.N[0],r.N[2],-sg*r.N[1])}
+    else{const yw=am.y*D2R,pt=(am.p+16)*D2R;tA.set(sg*Math.sin(yw)*Math.cos(pt),Math.sin(pt),-sg*Math.cos(yw)*Math.cos(pt));tN.set(sg*Math.cos(yw),0,sg*Math.sin(yw))}
+    poseQ(tA,tN,tQ);if(!DI[i]){DQ[i].copy(tQ);DI[i]=true}else DQ[i].slerp(tQ,1-Math.exp(-dt*(lv?28:10)));
+    vA.set(0,1,0).applyQuaternion(DQ[i]);const ax=vA.x,ay=vA.y,az=vA.z;
+    let hx=P.x+sg*.30,hy=1.0,hz=P.z-sg*.40,fast=lv&&r.v>20;const r0=[hx,hy,hz],h=G.hit&&G.hit[i];
+    if(h){const hk=(now-h.t0)/300;
+      if(hk>=1)G.hit[i]=null;
+      else{fast=true;const q=h.B,e=hk<.45?ease(clamp(hk/.3,0,1)):1-ease((hk-.45)/.55);
+        hx=lerp(r0[0],q.x-ax*HD,e);hy=lerp(r0[1],q.y-ay*HD,e);hz=lerp(r0[2],q.z-az*HD,e);
+        const bp=Math.sin(clamp((hk-.3)/.7,0,1)*Math.PI);hx+=h.dir*.35*bp;hy+=.08*bp;hz-=sg*.2*bp;
+        if(hk>.08&&hk<.7){const w=(hk-.08)/.62;wave=true;ringH.position.set(q.x,q.y,q.z);ringH.scale.setScalar(.2+w*1.7);ringH.material.opacity=1-w}}}
+    u.r.position.set(hx,hy,hz);u.r.quaternion.copy(DQ[i]);u.r.userData.fm.color.set(fast?'#d8f33c':i?'#9ecbff':'#eef6f0');
+    setLimb(u.a,P.x+sg*.24,1.42,P.z-sg*.02,hx,hy,hz);setLimb(u.l,P.x-sg*.24,1.42,P.z-sg*.02,P.x-sg*.3,1.02,P.z-sg*.12);
+  }
+  ringH.visible=wave;ringT.visible=false;
+  tCol.fill(0);tGeo.attributes.color.needsUpdate=true;bCol.fill(0);bGeo.attributes.color.needsUpdate=true;bHist.length=0; // 雙人模式不畫殘影
+  ballG.visible=blob.visible=!!B;
+  if(B){ballG.position.set(B.x,B.y,B.z);ballMesh.rotation.x-=dt*14;const s=.3+B.y*.1;blob.position.set(B.x,.012,B.z);blob.scale.set(s,s,1);blob.material.opacity=clamp(.7-.12*B.y,.15,.7)}
+  const showL=!!(b&&b.ph==='fly');ringL.visible=showL;if(showL)ringL.position.set(b.T.x,.03,b.T.z);
+  const showS=!!(b&&b.ph==='bounce'&&b.k>.05&&G.ph==='play');ringS.visible=showS;
+  if(showS){const zone=b.k>=W0D&&b.k<=W1D,kq=.77;ringS.position.set(lerp(b.T.x,b.R.x,kq),BR+1.35*Math.sin(Math.PI*kq*.85),lerp(b.T.z,b.R.z,kq));ringS.material.opacity=zone?1:.5;ringS.scale.setScalar(zone?1.1:1)}
+  for(let i=0;i<NP;i++){
+    if(pLife[i]<=0)continue;pLife[i]-=dt;
+    if(pLife[i]<=0){pPos[i*3+1]=-50;continue}
+    pVel[i*3+1]-=9*dt;pPos[i*3]+=pVel[i*3]*dt;pPos[i*3+1]+=pVel[i*3+1]*dt;pPos[i*3+2]+=pVel[i*3+2]*dt;
+    if(pPos[i*3+1]<.02){pPos[i*3+1]=.02;pVel[i*3+1]*=-.4}
+  }
+  pGeo.attributes.position.needsUpdate=true;
+  // 分割畫面：每位玩家的鏡頭在自己身後
+  R3.getSize(dSz);const w=dSz.x,h=dSz.y,ck=1-Math.exp(-dt*2.5);shk*=Math.exp(-dt*12);
+  cam.fov=62;cam.aspect=(w/2)/h;cam.updateProjectionMatrix();R3.setScissorTest(true);
+  for(let v=0;v<2;v++){
+    const sg=v?-1:1,P=DPOS[v],cp=[P.x*.22,D.ch,sg*(hl+D.cb)],lk=[P.x*.12,.25,sg*(hl-D.cl)];
+    if(!dcInit){dcP[v].set(cp[0],cp[1],cp[2]);dcL[v].set(lk[0],lk[1],lk[2])}
+    dcP[v].x+=(cp[0]-dcP[v].x)*ck;dcP[v].y+=(cp[1]-dcP[v].y)*ck;dcP[v].z+=(cp[2]-dcP[v].z)*ck;
+    dcL[v].x+=(lk[0]-dcL[v].x)*ck;dcL[v].y+=(lk[1]-dcL[v].y)*ck;dcL[v].z+=(lk[2]-dcL[v].z)*ck;
+    cam.position.set(dcP[v].x+(Math.random()-.5)*shk,dcP[v].y+(Math.random()-.5)*shk,dcP[v].z);cam.lookAt(dcL[v]);
+    ringS.lookAt(cam.position);ringH.lookAt(cam.position);
+    R3.setViewport(v*w/2,0,w/2,h);R3.setScissor(v*w/2,0,w/2,h);R3.render(scene,cam);
+  }
+  dcInit=true;R3.setScissorTest(false);R3.setViewport(0,0,w,h);cam.fov=52;cam.aspect=w/h;cam.updateProjectionMatrix();
+}
+function drawDuel(now){
+  let gr=g.createLinearGradient(0,0,0,170);gr.addColorStop(0,'rgba(7,26,19,.72)');gr.addColorStop(1,'rgba(7,26,19,0)');g.fillStyle=gr;g.fillRect(0,0,W,170);
+  gr=g.createLinearGradient(0,H-110,0,H);gr.addColorStop(0,'rgba(7,26,19,0)');gr.addColorStop(1,'rgba(7,26,19,.7)');g.fillStyle=gr;g.fillRect(0,H-110,W,110);
+  g.fillStyle='#071a13';g.fillRect(636,0,8,H);g.fillStyle=LINE;g.fillRect(639,0,2,H);
+  rr(520,10,240,78,20,'rgba(7,26,19,.9)',LINE);
+  N(String(G.sc[0]),578,50,64,BALL,'center');T(':',640,46,40,MUTE,'center');N(String(G.sc[1]),702,50,64,P2C,'center');
+  T('先得 '+TARGET+' 分',640,108,18,MUTE,'center',500);
+  for(let i=0;i<2;i++){
+    const x0=i*640,col=i?P2C:BALL,on=pOn(i),lv=now-getLiveT(i)<400?getLive(i):0;
+    T('玩家 '+(i+1),x0+24,32,28,col,'left');
+    T((on?'手機已連線':i&&G.kb2?'鍵盤（Enter 揮拍）':i?'未連線':'未連線（空白鍵揮拍）')+(G.srv===i&&!G.over?'　發球':''),x0+24,64,18,MUTE,'left',500);
+    if(G.txT[i]>0){g.globalAlpha=clamp(G.txT[i],0,1);T(G.tx[i],x0+320,330,52,INK,'center');g.globalAlpha=1}
+    if(G.sc[0]+G.sc[1]===0&&!G.lobby)T('球彈起、進入圓圈時揮拍',x0+320,140,20,MUTE,'center',500);
+    if(G.kmh[i])T('上一球 '+Math.round(G.kmh[i])+' km/h',x0+24,672,22,INK,'left',500);
+    g.fillStyle=LINE;g.fillRect(x0+24,700,160,8);g.fillStyle=col;g.fillRect(x0+24,700,clamp(lv/150,0,1)*160,8);
+  }
+  if(G.rally>2)T('連續 '+G.rally+' 拍',640,140,22,INK,'center',500);
+  if(G.lobby){
+    rr(300,150,680,420,26,'rgba(7,26,19,.94)',LINE);
+    T('雙人對戰',640,210,46,INK,'center');T('等待玩家 2 連線',640,268,28,BALL,'center');
+    N(code,640,370,120,BALL,'center');
+    T('第二支手機開啟 index.html，輸入上面的代碼',640,450,22,INK,'center',500);
+    T('玩家 1：'+(pOn(0)?'已連線':'未連線')+'　　按 Enter 以鍵盤模擬玩家 2',640,505,20,MUTE,'center',500);
+  }
+  if(G.over){
+    rr(340,170,600,380,26,'rgba(7,26,19,.95)',LINE);
+    T('玩家 '+(G.win+1)+' 獲勝！',640,240,50,G.win?P2C:BALL,'center');
+    N(G.sc[0]+' : '+G.sc[1],640,350,120,INK,'center');
+    T(G.overT>0?'Esc 回選單':'揮一下再來一局　Esc 回選單',640,470,22,MUTE,'center',500);
+  }
+}
 
 /* ---------- 主迴圈 ---------- */
 const ok3d=init3D();
@@ -696,21 +877,23 @@ function loop(now){
   if(mode==='rally')updRally(dt);
   else if(mode==='speed'){if(G.flash>0)G.flash-=dt*2}
   else if(mode==='rhythm')updRh(dt,now);
+  else if(mode==='duel')updDuel(dt);
   update3D(now,dt);
   g.clearRect(0,0,W,H);
   if(mode==='rally')drawRally();
   else if(mode==='speed')drawSpeed();
   else if(mode==='rhythm')drawRh(now);
+  else if(mode==='duel')drawDuel(now);
   else drawMenu();
   parts=parts.filter(p=>(p.l-=dt)>0);
   parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=500*dt;g.globalAlpha=clamp(p.l*2,0,1);g.fillStyle=BALL;g.fillRect(p.x,p.y,6,6)});
   g.globalAlpha=1;
   // 狀態列
-  const lv=now-liveT<400?live:0;
+  if(mode!=='duel'){const lv=now-liveT<400?live:0;
   g.fillStyle=linked?BALL:LINE;g.beginPath();g.arc(1160,692,7,0,6.283);g.fill();
   T(linked?'手機已連線':'未連線',1240,692,18,MUTE,'right',500);
-  if(linked){g.fillStyle=LINE;g.fillRect(40,700,200,8);g.fillStyle=BALL;g.fillRect(40,700,clamp(lv/150,0,1)*200,8);T(Math.round(lv)+' km/h',250,704,16,MUTE,'left',500)}
-  if(!AC||AC.state!=='running')T('點一下畫面或按任一鍵，啟用聲音',640,26,18,'#ffa564','center',500);
+  if(linked){g.fillStyle=LINE;g.fillRect(40,700,200,8);g.fillStyle=BALL;g.fillRect(40,700,clamp(lv/150,0,1)*200,8);T(Math.round(lv)+' km/h',250,704,16,MUTE,'left',500)}}
+  if(!AC||AC.state!=='running')T('點一下畫面或按任一鍵，啟用聲音',640,mode==='duel'?124:26,18,'#ffa564','center',500);
   if(!ok3d)T('3D 元件沒有載入，請確認網路後重新整理',640,360,30,'#ffa564','center',700);
   requestAnimationFrame(loop);
 }
