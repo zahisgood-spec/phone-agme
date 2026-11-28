@@ -92,6 +92,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
     </div>
     <button class="go" id="go" aria-pressed="false">開始</button>
     <button class="go" id="end" style="background:transparent;color:var(--ink);border:2px solid var(--line)">結束</button>
+    <div id="pad" hidden style="height:170px;margin-top:12px;border:2px dashed var(--line);border-radius:18px;display:flex;align-items:center;justify-content:center;color:var(--mute);touch-action:none;user-select:none">直接往旁邊／前後跨一步就會跑位；也可以在這裡按住滑動</div>
   </section>
   <div id="legacy" hidden>
   <h1>揮拍測速</h1>
@@ -199,11 +200,25 @@ function stop(){
 let chosen='rally';const NM={rally:'對打',speed:'速度挑戰',rhythm:'節奏揮拍',duel:'雙人對戰'};
 function onId(n){slot=n;$('cst').textContent='已連線（玩家 '+n+'）';cu('已連線到電視，你是玩家 '+n+'。');
   if(n===2){chosen='duel';$('pt').textContent='雙人對戰・玩家 2';$('pk').textContent='--';msg('按「開始」，然後自然揮拍。等玩家 1 選好「雙人對戰」就會開打。');view('play')}}
-function view(v){$('modes').hidden=v!=='modes';$('play').hidden=v!=='play'}
+function view(v){const pd=$('pad');if(pd)pd.hidden=chosen!=='duel';$('modes').hidden=v!=='modes';$('play').hidden=v!=='play'}
 document.querySelectorAll('[data-pm]').forEach(b=>b.onclick=()=>{chosen=b.dataset.pm;$('pt').textContent=NM[chosen];$('pk').textContent='--';msg(chosen==='duel'?'按「開始」，等另一位玩家用手機連上電視就會開打。':'按「開始」，然後自然揮拍。');view('play')});
 $('go').onclick=async()=>{if(on)return;await start();if(on&&slot!==2)send({t:'mode',m:chosen})};
 $('end').onclick=()=>{if(on)stop();if(slot===2)return;send({t:'mode',m:'menu'});view('modes')};
 
+{const pd=$('pad');let lt=0;
+  const mv=(e,up)=>{const r=pd.getBoundingClientRect();let x=up?0:((e.clientX-r.left)/r.width-.5)*2.4,z=up?0:-((e.clientY-r.top)/r.height-.5)*2.4;const m=Math.hypot(x,z);if(m>1){x/=m;z/=m}if(m<.2){x=z=0}
+    const n=performance.now();if(!up&&n-lt<40)return;lt=n;send({t:'mv',x:+x.toFixed(2),z:+z.toFixed(2)})};
+  pd.onpointerdown=e=>{pd.setPointerCapture(e.pointerId);mv(e)};pd.onpointermove=e=>{if(e.buttons||e.pressure)mv(e)};
+  pd.onpointerup=pd.onpointercancel=e=>mv(e,true)}
+let lastDash=0;
+function walk(e,t){ // 體感跑位：快速往某個方向跨一步（揮拍中不算），換算成相對「正前方」的左右前後
+  const a=e.acceleration;if(!a||a.x==null||t-lastDash<500||swinging||t-lastHit<600||cur>2.5)return;
+  const A=(lastO.a||0)*D2R,B=(lastO.b||0)*D2R,G=(lastO.g||0)*D2R,cA=Math.cos(A),sA=Math.sin(A),cB=Math.cos(B),sB=Math.sin(B),cG=Math.cos(G),sG=Math.sin(G);
+  const E=(cA*cG-sA*sB*sG)*a.x-cB*sA*a.y+(cG*sA*sB+cA*sG)*a.z,N=(cG*sA+cA*sB*sG)*a.x+cA*cB*a.y+(sA*sG-cA*cG*sB)*a.z;
+  const c=(cen?cen.y:0)*D2R,cc=Math.cos(c),sc=Math.sin(c),r=E*cc-N*sc,f=E*sc+N*cc,m=Math.hypot(r,f);
+  if(m<2.6)return;lastDash=t;
+  send({t:'dash',x:Math.abs(r)>.6*m?Math.sign(r):0,z:Math.abs(f)>.6*m?Math.sign(f):0});buzz(15);
+}
 function onM(e){
   const r=e.rotationRate;if(!r||r.alpha==null)return;
   got=true;
@@ -212,7 +227,7 @@ function onM(e){
   lastT=t;
   const ac_=e.acceleration;if(ac_&&ac_.y!=null)accMax=Math.max(accMax,ac_.y); // 朝手機頂端（前方）的線性加速度
   const dps=Math.hypot(r.alpha,r.beta,r.gamma);
-  const v=dps*Math.PI/180*S.r;cur=v;
+  const v=dps*Math.PI/180*S.r;cur=v;if(chosen==='duel')walk(e,t);
   if(conn&&t-lastLive>40){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)});send({t:'rk',y:Math.round(aim.y),p:Math.round(aim.p),v:Math.round(v*3.6),u:+pathAt(r).u.toFixed(1),...poseAxes()})} // 即時傳手的姿態，電視上的球拍跟著動
   buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
   const trig=S.trig/3.6;
