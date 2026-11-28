@@ -49,7 +49,7 @@ input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
 #gate .box{width:100%;max-width:420px;margin:0}
 #gate h2{margin:0 0 8px;font-size:26px}
 #gate p.d{margin:0 0 16px;color:var(--mute);font-size:15px}
-#gate .tvb{margin-top:36px}
+#gate .tvb{margin-top:20px}
 a.calb{display:block;text-align:center;text-decoration:none}
 .calb{width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
 .cast .line{display:flex;gap:8px;margin-top:8px}
@@ -63,14 +63,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
 <div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt">
   <div class="box cast">
     <h2 id="gt">先連到電視或電腦</h2>
-    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。</p>
+    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。同一個 Wi-Fi 下，開啟這頁會自動尋找電視。</p>
     <label for="code" style="font-size:15px">電視上的代碼</label>
     <div class="line">
       <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="4 位數" autocomplete="off">
       <button id="cc">連線</button>
     </div>
     <p class="status" id="cs">連線後才能開始量測。</p>
-    <a class="calb tvb" href="tv.html" target="_blank" rel="noopener">開啟 tv.html（電視或電腦端）</a>
+    <button id="castbtn" class="calb tvb" style="margin-top:20px">投放到電視（Chromecast／Google TV，不用打網址）</button>
+    <a class="calb" href="tv.html" target="_blank" rel="noopener">開啟 tv.html（電視或電腦端）</a>
   </div>
 </div>
 <main>
@@ -110,6 +111,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
       </div>
     </div>
     <div class="set tog">
+      <label for="lefty" style="display:block">左手持拍</label>
+      <input id="lefty" type="checkbox">
+    </div>
+    <div class="set tog">
       <label for="rally" style="display:block">靜音練習（Rally）</label>
       <input id="rally" type="checkbox">
     </div>
@@ -121,9 +126,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
       <a class="calb" href="tv.html" target="_blank" rel="noopener" style="margin-top:8px">開啟 tv.html</a>
     </div>
     <div class="set">
-      <label for="cal">三步校準<span id="av">--</span></label>
+      <label for="cal">三步校準（可選，預設全自動）<span id="av">--</span></label>
       <button id="cal" class="calb">① 確立正前方</button>
-      <p class="status" id="calt">先按「開始量測」。① 手機頂端指向電視後按下；② 擺正拍引拍姿勢，按下後定格 1 秒；③ 反拍同理。</p>
+      <p class="status" id="calt">不校準也能玩：球會沿你的揮拍方向飛，系統會自動學出電視方向。想更精準再做校準。先按「開始量測」。① 手機頂端指向電視後按下；② 擺正拍引拍姿勢，按下後定格 1 秒；③ 反拍同理。</p>
     </div>
     <div class="set">
       <label id="ml">選擇遊戲（連線後可用）</label>
@@ -140,7 +145,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-o
 
 <script>
 const $=id=>document.getElementById(id);
-const S={r:.85,trig:35,sport:'tennis',rally:false};
+const S={r:.85,trig:35,sport:'tennis',rally:false,lefty:false};
 const K={tennis:1.2,padel:1.1,pickle:1.05};
 const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
 let conn=null,peer=null,lastLive=0;
@@ -187,7 +192,7 @@ function onM(e){
   const trig=S.trig/3.6;
   if(!swinging&&v<trig*.3){riseT=t;accMax=0}
   if(v>trig){
-    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g}}if(dps>=SAT)satHit=true;
+    swinging=true;if(v>peak){peak=v;pAim={y:aim.y,p:aim.p,b:lastO.b,g:lastO.g,...pathAt(r)}}if(dps>=SAT)satHit=true;
   }else if(swinging&&v<peak*.7){
     if(t-lastHit>400&&(accMax>1.5||accMax===0)){lastHit=t;fire(peak,satHit)}
     swinging=false;peak=0;satHit=false;
@@ -197,8 +202,10 @@ function onM(e){
 function fire(p,sat){
   const kmh=p*3.6,ball=kmh*K[S.sport];
   last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:S.trig/3.6};
-  const side=pickSide(),ro=rollAt(side);
-  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(pAim.y),pi:Math.round(pAim.p),ro:Math.round(ro),sd:side,w:+(p/S.r).toFixed(1)});if(hist.length>6)hist.pop();
+  const rel=learnFwd(pAim.h||0),el=(pAim.e||0)*R2D;
+  const side=pickSide()||(((pAim.u||0)*(S.lefty?-1:1))>0?'fh':'bh');
+  const ro=Math.max(-40,Math.min(40,(el-10)*1.2)); // 由低往高揮＝上旋，由高往低＝切球
+  hist.unshift({kmh,sat});send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,ya:Math.round(rel),pi:Math.round(el-10),ro:Math.round(ro),sd:side,w:+(p/S.r).toFixed(1)});if(hist.length>6)hist.pop();
   if(!S.rally)hit(Math.min(1,kmh/130));
   const g=sat?'≥':'';
   $('peak').textContent=g+Math.round(kmh);
@@ -248,22 +255,34 @@ frame();
 
 function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
 function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
-function castConnect(){
+async function ipHash(){ // 同一個網路出口 IP 的裝置會算出同一個房間代號，用來自動配對
+  try{const r=await fetch('https://api.ipify.org?format=json',{cache:'no-store'});const j=await r.json();let h=5381;for(const c of j.ip)h=((h*33)^c.charCodeAt(0))>>>0;return h.toString(36)}catch(e){return null}
+}
+async function discover(){
+  cu('自動尋找電視中⋯');
+  const ids=[];const h=await ipHash();if(h)ids.push('swm-r-'+h);
+  try{const l=localStorage.getItem('swm_last');if(l&&!ids.includes(l))ids.push(l)}catch(e){}
+  const next=()=>{const id=ids.shift();if(!id){cu('沒有自動找到電視，請輸入電視上的 4 位數代碼。',1);return}castConnect(id,next)};
+  next();
+}
+function castConnect(tid,onFail){
   if(conn&&conn.open)return;
-  const code=$('code').value.trim();
-  if(!/^\d{4}$/.test(code)){cu('請輸入電視畫面上的 4 位數代碼。',1);return}
+  if(!tid){const code=$('code').value.trim();
+    if(!/^\d{4}$/.test(code)){cu('請輸入電視畫面上的 4 位數代碼。',1);return}
+    tid='swm-'+code}
+  let failed=false;const fail=()=>{if(failed)return;failed=true;try{peer.destroy()}catch(e){}onFail&&onFail()};
   if(typeof Peer==='undefined'){cu('連線元件沒有載入，請確認網路。',1);return}
   cu('連線中⋯');
   try{peer&&peer.destroy()}catch(e){}
   peer=new Peer();
   let ok=false;
   peer.on('open',()=>{
-    const c=peer.connect('swm-'+code,{reliable:true});
-    c.on('open',()=>{ok=true;conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);send({t:'sport',sport:S.sport})});
+    const c=peer.connect(tid,{reliable:true});
+    c.on('open',()=>{ok=true;try{localStorage.setItem('swm_last',tid)}catch(e){}conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);send({t:'sport',sport:S.sport})});
     c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
   });
-  peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
-  setTimeout(()=>{if(!ok)cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)},12000);
+  peer.on('error',e=>onFail&&(e.type==='peer-unavailable'||!ok)?fail():cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
+  setTimeout(()=>{if(!ok){if(onFail)fail();else cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)}},onFail?6000:12000);
 }
 function onO(e){
   if(e.alpha==null||e.beta==null)return;
@@ -271,15 +290,35 @@ function onO(e){
   // 手機頂端（長邊方向）在世界座標中的指向
   const dx=-Math.sin(a)*Math.cos(b),dy=Math.cos(a)*Math.cos(b),dz=Math.sin(b);
   const yaw=Math.atan2(dx,dy)*180/Math.PI,pit=Math.asin(Math.max(-1,Math.min(1,dz)))*180/Math.PI;
-  lastO={b:e.beta,g:e.gamma||0,yaw,pit};const tt=performance.now();ob.push([tt,e.beta,e.gamma||0]);while(ob.length&&tt-ob[0][0]>1500)ob.shift();
+  lastO={a:e.alpha,b:e.beta,g:e.gamma||0,yaw,pit};const tt=performance.now();ob.push([tt,e.beta,e.gamma||0]);while(ob.length&&tt-ob[0][0]>1500)ob.shift();
   if(!cen)cen={y:yaw,p:pit};
   let d=yaw-cen.y;d=((d+540)%360)-180;
   aim={y:d,p:pit-cen.p};
   const t=performance.now();
-  if(conn&&t-lastAim>40){lastAim=t;send({t:'aim',y:Math.round(aim.y),p:Math.round(aim.p)})}
   if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
 }
 const CT=['① 確立正前方','② 記錄正拍姿勢','③ 記錄反拍姿勢','重新校準'];
+const D2R=Math.PI/180,R2D=180/Math.PI;
+let fwdH=[];
+// 拍頭速度向量 = ω × r（r 沿手機頂端），轉到世界座標，取水平方向與仰角
+function pathAt(r){
+  const a=(lastO.a||0)*D2R,b=(lastO.b||0)*D2R,g=(lastO.g||0)*D2R;
+  const cA=Math.cos(a),sA=Math.sin(a),cB=Math.cos(b),sB=Math.sin(b),cG=Math.cos(g),sG=Math.sin(g);
+  const R=[[cA*cG-sA*sB*sG,-cB*sA,cG*sA*sB+cA*sG],[cG*sA+cA*sB*sG,cA*cB,sA*sG-cA*cG*sB],[-cB*sG,sB,cB*cG]];
+  const wx=r.beta*D2R,wy=r.gamma*D2R,wz=r.alpha*D2R,L=S.r;
+  const vd=[-wz*L,0,wx*L];
+  const vE=R[0][0]*vd[0]+R[0][2]*vd[2],vN=R[1][0]*vd[0]+R[1][2]*vd[2],vU=R[2][0]*vd[0]+R[2][2]*vd[2];
+  const u=R[2][0]*wx+R[2][1]*wy+R[2][2]*wz; // 繞垂直軸的轉速，正負號區分正反拍
+  return{h:Math.atan2(vE,vN),e:Math.atan2(vU,Math.hypot(vE,vN)),u};
+}
+const wrap=x=>((x+Math.PI*3)%(Math.PI*2))-Math.PI;
+// 自動找出「電視在哪個方向」：多次揮拍方向的圓形平均
+function learnFwd(h){
+  if(fwdH.length>=3){const m=fwdMean();if(Math.abs(wrap(h-m))>60*D2R)return wrap(h-m)*R2D}
+  fwdH.push(h);if(fwdH.length>10)fwdH.shift();
+  return wrap(h-fwdMean())*R2D;
+}
+function fwdMean(){let s=0,c=0;for(const x of fwdH){s+=Math.sin(x);c+=Math.cos(x)}return Math.atan2(s,c)}
 function pickSide(){
   if(!cal.fh||!cal.bh)return null;
   let s=ob.find(x=>x[0]>=riseT)||ob[ob.length-1];if(!s)return null;
@@ -294,7 +333,7 @@ $('cal').onclick=()=>{
   const t=$('calt'),b=$('cal');
   if(!on){msg('請先按「開始量測」，再校準。',1);return}
   if(holding)return;
-  if(calStep===0||calStep===3){cen={y:lastO.yaw,p:lastO.pit};cal={fh:null,bh:null};calStep=1;b.textContent=CT[1];t.textContent='① 完成：目前方向是球網正前方 0°。② 擺出正拍引拍姿勢，按下後定格 1 秒。';return}
+  if(calStep===0||calStep===3){cen={y:lastO.yaw,p:lastO.pit};fwdH=[];cal={fh:null,bh:null};calStep=1;b.textContent=CT[1];t.textContent='① 完成：目前方向是球網正前方 0°。② 擺出正拍引拍姿勢，按下後定格 1 秒。';return}
   holding=true;const key=calStep===1?'fh':'bh',t0=performance.now();b.textContent='定格中⋯';
   setTimeout(()=>{
     const seg=ob.filter(x=>x[0]>=t0),n=seg.length||1;
@@ -304,15 +343,24 @@ $('cal').onclick=()=>{
   },1000);
 };
 function gate(show){$('gate').style.display=show?'flex':'none';document.querySelector('main').inert=show}
-$('cc').onclick=castConnect;
+$('cc').onclick=()=>castConnect();
+$('castbtn').onclick=async()=>{
+  if(!window.PresentationRequest){cu('這個瀏覽器不支援投放。請用 Android 的 Chrome，並且頁面要是 https 網址。',1);return}
+  const code=String(Math.floor(1000+Math.random()*9000)),u=new URL('tv.html',location.href);u.searchParams.set('p',code);
+  try{
+    cu('請選擇電視⋯');await new PresentationRequest([u.href]).start();cu('已投放，正在連線⋯');
+    let n=0;const go=()=>castConnect('swm-'+code,()=>{if(++n<8)setTimeout(go,1500);else cu('已投放但連線失敗，請改輸入電視上的代碼。',1)});go();
+  }catch(e){cu(e.name==='NotFoundError'?'附近找不到可投放的電視。':'已取消投放。',1)}
+};
 $('code').addEventListener('keydown',e=>{if(e.key==='Enter')castConnect()});
 $('dc').onclick=()=>{const c=conn;conn=null;try{c&&c.close()}catch(e){}$('cst').textContent='未連線';if(on)stop();cu('已中斷連線。');gate(true)};
 gate(true);
 document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send({t:'mode',m:b.dataset.m}));
-{const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}}
+{const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}else discover()}
 $('trig').oninput=e=>{S.trig=+e.target.value;$('trigv').textContent=S.trig+' km/h'};
 $('rad').oninput=e=>{S.r=e.target.value/100;$('radv').textContent=e.target.value+' cm'};
 $('rally').onchange=e=>{S.rally=e.target.checked};
+$('lefty').onchange=e=>{S.lefty=e.target.checked};
 document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{
   S.sport=b.dataset.sp;send({t:'sport',sport:S.sport});
   document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b));
