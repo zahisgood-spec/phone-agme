@@ -1,410 +1,219 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>揮拍測速</title>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+<title>光劍訓練場</title>
 <style>
-:root{--bg:#0d2f24;--panel:#12392d;--line:#2d5c4b;--ink:#eef6f0;--mute:#93b8a7;--ball:#d8f33c;--on-ball:#10291f;--warn:#ffa564;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){--bg:#eef3e6;--panel:#ffffff;--line:#c4d3ba;--ink:#10291f;--mute:#4d6a5c;--ball:#3f5a00;--on-ball:#ffffff;--warn:#a84b00;color-scheme:light}}
-:root[data-theme="dark"]{--bg:#0d2f24;--panel:#12392d;--line:#2d5c4b;--ink:#eef6f0;--mute:#93b8a7;--ball:#d8f33c;--on-ball:#10291f;--warn:#ffa564}
-*{box-sizing:border-box}
-html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
-body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:400 16px/1.5 "Noto Sans TC",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
-main{max-width:520px;margin:0 auto;padding:18px 16px 40px}
-h1{margin:0 0 2px;font-size:20px;font-weight:700}
-.sub{margin:0 0 16px;color:var(--mute);font-size:14px}
-.hero{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px 18px 14px;margin-bottom:12px}
-.big{font:700 96px/0.95 "Barlow Condensed","Arial Narrow",system-ui,sans-serif;color:var(--ball);letter-spacing:-1px}
-.big small{font-size:28px;color:var(--mute);margin-left:6px;letter-spacing:0}
-.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin-top:8px;color:var(--mute);font-size:14px}
-.row b{color:var(--ink);font-weight:700}
-.meter{height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin-top:14px}
-.meter i{display:block;height:100%;width:0;background:var(--ball)}
-canvas{width:100%;height:120px;display:block;background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-top:10px}
-.cap{margin:6px 2px 0;color:var(--mute);font-size:13px}
-button{font:inherit;cursor:pointer}
-.go{width:100%;margin:14px 0;padding:15px;border:0;border-radius:14px;background:var(--ball);color:var(--on-ball);font-weight:700;font-size:18px}
-.go[aria-pressed="true"]{background:transparent;color:var(--ink);border:2px solid var(--line)}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 16px}
-.set{padding:12px 0;border-bottom:1px solid var(--line)}
-.set:last-child{border-bottom:0}
-.set label{display:flex;justify-content:space-between;font-size:15px}
-.set label span{color:var(--ball);font-weight:700}
-input[type=range]{width:100%;accent-color:var(--ball);margin:8px 0 0}
-.seg{display:flex;gap:6px;margin-top:8px}
-.seg button{flex:1;padding:9px 4px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
-.seg button[aria-pressed="true"]{background:var(--ball);color:var(--on-ball);border-color:var(--ball);font-weight:700}
-.tog{display:flex;justify-content:space-between;align-items:center}
-.tog input{width:22px;height:22px;accent-color:var(--ball)}
-.hist{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
-.hist span{padding:3px 10px;border-radius:99px;border:1px solid var(--line);font-size:14px}
-.status{margin:12px 2px 0;font-size:13px;color:var(--mute)}
-.status.warn{color:var(--warn)}
-.cast{margin-top:12px}
-#gate,#wz{position:fixed;inset:0;z-index:10;background:var(--bg);display:flex;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) 20px calc(20px + env(safe-area-inset-bottom,0px));overflow:auto}
-#wz{z-index:9;display:none}
-#gate .box,#wz .box{width:100%;max-width:420px;margin:0}
-#gate h2,#wz h2{margin:0 0 8px;font-size:26px}
-#gate p.d,#wz p.d{margin:0 0 16px;color:var(--mute);font-size:15px}
-#gate .tvb{margin-top:36px}
-a.calb{display:block;text-align:center;text-decoration:none}
-.calb{width:100%;margin-top:8px;padding:10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink)}
-.cast .line{display:flex;gap:8px;margin-top:8px}
-.cast input[type=text]{flex:1;min-width:0;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--ink);font:700 22px "Barlow Condensed",system-ui,sans-serif;letter-spacing:4px}
-.cast .line button{padding:10px 16px;border-radius:10px;border:1px solid var(--line);background:var(--ball);color:var(--on-ball);font-weight:700}
-.cast .modes button{background:transparent;color:var(--ink);font-weight:500;font-size:14px;padding:9px 2px}
-button:focus-visible,input:focus-visible{outline:3px solid var(--ball);outline-offset:2px}
+:root{color-scheme:dark;--bg:#05060d;--fg:#e8ecff;--mut:#8a93b8;--blue:#3aa0ff;--red:#ff3b5c;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;overflow:hidden;touch-action:none}
+[hidden]{display:none!important}
+canvas{position:fixed;inset:0;width:100%;height:100%}
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;padding:24px;box-sizing:border-box}
+#menu{background:rgba(5,6,13,.78)}
+h1{margin:0;font-size:clamp(28px,5vw,52px);letter-spacing:.08em;color:var(--blue);text-shadow:0 0 24px var(--blue)}
+p{margin:0;color:var(--mut);max-width:30em;line-height:1.6}
+#qr{background:#fff;padding:10px;border-radius:12px;min-height:40px;min-width:40px}
+#qr img,#qr canvas{display:block}
+#code{font-size:34px;font-weight:700;letter-spacing:.3em;color:var(--fg)}
+button{font:inherit;font-size:20px;padding:14px 36px;border-radius:999px;border:2px solid var(--blue);background:transparent;color:var(--fg);cursor:pointer;box-shadow:0 0 18px rgba(58,160,255,.5)}
+button:active{background:var(--blue)}
+#hud{position:fixed;top:calc(env(safe-area-inset-top,0px) + 12px);left:0;right:0;display:flex;justify-content:space-between;padding:0 20px;font-size:clamp(18px,3vw,30px);pointer-events:none;text-shadow:0 0 10px #000}
+#st.ok{color:#5dffb0}
+#pmsg{min-height:3em}
 </style>
 </head>
 <body>
-<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gt">
-  <div class="box cast">
-    <h2 id="gt">先連到電視或電腦</h2>
-    <p class="d">這個遊戲要在大螢幕上玩。在電視或電腦的瀏覽器開啟 tv.html，輸入畫面上的 4 位數代碼；也可以用手機掃描 QR code 直接連線。</p>
-    <label for="code" style="font-size:15px">電視上的代碼</label>
-    <div class="line">
-      <input id="code" type="text" inputmode="numeric" maxlength="4" placeholder="4 位數" autocomplete="off">
-      <button id="cc">連線</button>
-    </div>
-    <p class="status" id="cs">連線後才能開始量測。</p>
-    <a class="calb tvb" href="tv.html" target="_blank" rel="noopener">開啟 tv.html（電視或電腦端）</a>
+
+<div id="screen">
+  <canvas id="cv"></canvas>
+  <div id="hud" hidden><span id="sc">0</span><span id="cb"></span><span id="lv"></span></div>
+  <div id="menu" class="panel">
+    <h1>光劍訓練場</h1>
+    <div id="qr"></div>
+    <div id="code"></div>
+    <div id="st">手機掃描 QR code，直立握住當光劍</div>
+    <p id="res"></p>
+    <button id="start">開始</button>
+    <p>斬藍色訓練球，別碰紅色炸彈。沒連手機也可以用滑鼠或手指先試玩。</p>
   </div>
 </div>
-<div id="wz" role="dialog" aria-modal="true" aria-labelledby="wt">
-  <div class="box">
-    <p class="status" id="wk">校準 1／3</p>
-    <h2 id="wt">確立正前方</h2>
-    <p class="d" id="wd"></p>
-    <div class="meter"><i id="wb"></i></div>
-    <button class="go" id="wg">確認</button>
-    <p class="status" id="ws"></p>
-  </div>
+
+<div id="phone" class="panel" hidden>
+  <h1>光劍</h1>
+  <p id="pmsg">點下方按鈕啟用動作感測，然後直立握住手機。</p>
+  <button id="go">啟動光劍</button>
+  <button id="cal" hidden>校正（握直後按）</button>
 </div>
-<main>
-  <h1>揮拍測速</h1>
-  <p class="sub">像握球拍一樣握住手機，用手腕甩出去。</p>
 
-  <section class="hero" aria-live="polite">
-    <div class="big"><span id="peak">--</span><small>km/h</small></div>
-    <div class="row"><span>拍頭速度（估算）</span><span>球速約 <b id="ball">--</b> km/h</span></div>
-    <div class="meter"><i id="bar"></i></div>
-    <div class="row"><span>即時 <b id="cur">0</b> km/h</span><span id="hz">取樣 -- Hz</span></div>
-    <div class="hist" id="hist"></div>
-  </section>
-
-  <canvas id="live" aria-label="即時角速度曲線"></canvas>
-  <p class="cap">最近 3 秒的拍頭速度，虛線是觸發門檻。</p>
-  <canvas id="replay" aria-label="上一次揮拍曲線"></canvas>
-  <p class="cap">上一次揮拍的速度曲線，圓點是峰值。</p>
-
-  <button class="go" id="go" aria-pressed="false">開始量測</button>
-
-  <div class="panel">
-    <div class="set">
-      <label for="trig">靈敏度（角速度門檻）<span id="trigv">6 rad/s</span></label>
-      <input id="trig" type="range" min="3" max="20" step="0.5" value="6">
-    </div>
-    <div class="set">
-      <label for="rad">轉動半徑（轉軸到拍頭）<span id="radv">85 cm</span></label>
-      <input id="rad" type="range" min="50" max="120" value="85">
-    </div>
-    <div class="set">
-      <label id="sl">運動項目</label>
-      <div class="seg" role="group" aria-labelledby="sl">
-        <button data-sp="tennis" aria-pressed="true">網球</button>
-        <button data-sp="padel" aria-pressed="false">板式網球</button>
-        <button data-sp="pickle" aria-pressed="false">匹克球</button>
-      </div>
-    </div>
-    <div class="set tog">
-      <label for="rally" style="display:block">靜音練習（Rally）</label>
-      <input id="rally" type="checkbox">
-    </div>
-    <div class="set tog">
-      <label for="fwd" style="display:block">只計朝前的揮拍（過濾引拍）</label>
-      <input id="fwd" type="checkbox" checked>
-    </div>
-  </div>
-  <div class="panel cast">
-    <div class="set">
-      <label>電視連線<span id="cst">未連線</span></label>
-      <button id="dc" class="calb">中斷連線</button>
-      <a class="calb" href="tv.html" target="_blank" rel="noopener" style="margin-top:8px">開啟 tv.html</a>
-    </div>
-    <div class="set">
-      <label for="cal">手機方向<span id="av">--</span></label>
-      <button id="cal" class="calb">重新校準（3 步）</button>
-      <p class="status">每次開局都要校準：確立正前方，再記錄正拍與反拍的引拍姿勢。</p>
-    </div>
-    <div class="set">
-      <label id="dl">難度（擊球判定區大小）</label>
-      <div class="seg" role="group" aria-labelledby="dl">
-        <button data-df="easy" aria-pressed="false">簡單</button>
-        <button data-df="normal" aria-pressed="true">標準</button>
-        <button data-df="hard" aria-pressed="false">困難</button>
-      </div>
-    </div>
-    <div class="set">
-      <label id="ml">選擇遊戲（連線後可用）</label>
-      <div class="seg modes" role="group" aria-labelledby="ml">
-        <button data-m="rally">對打</button>
-        <button data-m="speed">速度</button>
-        <button data-m="rhythm">節奏</button>
-        <button data-m="menu">選單</button>
-      </div>
-    </div>
-  </div>
-  <p class="status" id="msg">按「開始量測」後，揮一下試試。</p>
-</main>
-
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
-const $=id=>document.getElementById(id);
-const S={r:.85,w:6,fwd:true,df:'normal',sport:'tennis',rally:false};
-const FWD_MIN=1; // m/s²，朝前加速度的最低要求
-const K={tennis:1.2,padel:1.1,pickle:1.05};
-const SAT=1900; // deg/s，多數手機陀螺儀的量程上限約 2000
-let conn=null,peer=null,lastLive=0;
-let vs=0,peakS=0,armed=true;
-let aim={y:0,p:0},ori=null,obuf=[],rec=null,pO={fe:0,pi:0,ya:0},peakT=0,fwd=-99,lastAim=0,lastAv=0;
-const cal={yaw0:null,F:null,B:null,done:false};
-const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const ang=(a,b)=>Math.acos(clamp(dot(a,b),-1,1))*180/Math.PI;
-const nrm=v=>{const l=Math.hypot(v[0],v[1],v[2])||1;return[v[0]/l,v[1]/l,v[2]/l]};
-// 以「正前方」為 0° 旋轉向量（繞垂直軸）
-function rel(v){const k=cal.yaw0||0,s=Math.sin(k),c=Math.cos(k);return[v[0]*c-v[1]*s,v[0]*s+v[1]*c,v[2]]}
-// 揮拍峰值時的快照：拍面仰角、手機頂端俯仰、偏航
-function snap(){
-  if(!ori)return{fe:0,pi:0,ya:0};
-  const d=ori.d,n=ori.n.slice();
-  if(n[1]<0){n[0]=-n[0];n[1]=-n[1];n[2]=-n[2]}   // 讓拍面法線朝向球網
-  return{fe:Math.asin(clamp(n[2],-1,1))*180/Math.PI,pi:Math.asin(clamp(d[2],-1,1))*180/Math.PI,ya:Math.atan2(d[0],d[1])*180/Math.PI};
+(()=>{
+const $=s=>document.querySelector(s), clamp=(v,a=-1,b=1)=>Math.max(a,Math.min(b,v));
+const hash=location.hash.slice(1), isPhone=/^p\d{4}$/.test(hash);
+async function join(name){
+  try{ if(!window.claude) return null; const r=await claude.use('room'); return r?await r.join(name):null; }
+  catch(e){ return null; }
 }
-// 揮拍開始前（引拍）的平均姿態
-function pose(){
-  const s=obuf.filter(o=>o.t>=riseT-250&&o.t<=riseT+30);
-  if(!s.length)return null;
-  const d=[0,0,0],n=[0,0,0];
-  s.forEach(o=>{for(let i=0;i<3;i++){d[i]+=o.d[i];n[i]+=o.n[i]}});
-  return{d:nrm(d),n:nrm(n)};
-}
-let ac,on=false,got=false,buf=[],peak=0,swinging=false,lastHit=0,riseT=0,hz=0,lastT=0,satHit=false,hist=[],last=null,cur=0,wl=null;
+isPhone?phoneMode():screenMode();
 
-function msg(t,w){const m=$('msg');m.textContent=t;m.className='status'+(w?' warn':'')}
-
-async function start(){
-  if(!conn||!conn.open){gate(true);cu('請先連線到電視或電腦。',1);return}
-  if(!cal.done){wzShow(0);return}
-  try{
-    if(typeof DeviceMotionEvent!=='undefined'&&DeviceMotionEvent.requestPermission){
-      if(await DeviceMotionEvent.requestPermission()!=='granted'){msg('感測器權限被拒絕，請到瀏覽器設定開啟動作感測器。',1);return}
-    }
-  }catch(e){}
-  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
-  got=false;lastT=0;hz=0;
-  window.addEventListener('devicemotion',onM);
-  on=true;$('go').textContent='停止';$('go').setAttribute('aria-pressed','true');
-  msg('量測中，揮一下試試。');
-  try{wl=await navigator.wakeLock.request('screen')}catch(e){}
-  setTimeout(()=>{if(on&&!got)msg('沒有收到感測器資料。請用 Chrome 直接開啟這個頁面（不要在其他 App 內建的瀏覽器），並確認「動作感測器」權限為允許。',1)},2000);
-}
-function stop(){
-  window.removeEventListener('devicemotion',onM);on=false;
-  $('go').textContent='開始量測';$('go').setAttribute('aria-pressed','false');
-  try{wl&&wl.release()}catch(e){}
-  msg('已停止。');
-}
-$('go').onclick=()=>on?stop():start();
-
-function onM(e){
-  const r=e.rotationRate;if(!r||r.alpha==null)return;
-  got=true;
-  const t=performance.now();
-  if(lastT){const d=t-lastT;if(d>0&&d<200)hz=hz?hz*.92+(1000/d)*.08:1000/d}
-  lastT=t;
-  const dps=Math.hypot(r.alpha,r.beta,r.gamma);
-  const v=dps*Math.PI/180*S.r;cur=v;
-  if(conn&&t-lastLive>50){lastLive=t;send({t:'live',kmh:Math.round(v*3.6)})}
-  buf.push([t,v]);while(buf.length&&t-buf[0][0]>3000)buf.shift();
-  const trig=S.w*S.r;
-  vs=vs*.5+v*.5;   // 輕微平滑，避免單一雜訊點誤判峰值
-  if(!armed&&vs<trig*.5)armed=true;
-  if(!swinging&&vs<trig*.3){riseT=t;fwd=-99}
-  const A=e.acceleration;
-  if(A&&A.x!=null&&ori&&vs>=trig*.3){
-    const R=ori.R,k=cal.yaw0||0,wx=R[0]*A.x+R[1]*A.y+R[2]*A.z,wy=R[3]*A.x+R[4]*A.y+R[5]*A.z;
-    const af=wx*Math.sin(k)+wy*Math.cos(k);   // 朝向電視（正前方）的加速度
-    if(af>fwd)fwd=af;
+/* ---------------- 手機端：傳送傾斜、播放音效與震動 ---------------- */
+function phoneMode(){
+  $('#screen').hidden=true; $('#phone').hidden=false;
+  const code=hash.slice(1), say=t=>$('#pmsg').textContent=t;
+  let room,g=0,b=90,g0=0,b0=90,lg=0,lb=0,got=false,ac,hum,humG;
+  $('#go').onclick=async()=>{
+    try{ const D=window.DeviceOrientationEvent;
+      if(D&&D.requestPermission){ const r=await D.requestPermission(); if(r!=='granted'){say('請允許動作與方向感測');return;} }
+    }catch(e){}
+    say('連線中…');
+    room=await join('saber-'+code);
+    if(!room){ say('無法連線：手機需登入與電腦相同的 Claude 帳號。'); return; }
+    initAudio();
+    addEventListener('deviceorientation',e=>{ if(e.gamma==null)return; got=true; g=e.gamma; b=e.beta; });
+    room.on('hit',m=>{ const k=m.data&&m.data.k; if(navigator.vibrate)navigator.vibrate(k==='cut'?30:k==='bomb'?250:90); sfx(k); });
+    $('#go').hidden=true; $('#cal').hidden=false;
+    setInterval(tick,33);
+    say('已連線！直立握住手機揮動，握直後可按校正。');
+    setTimeout(()=>{ if(!got) say('收不到感測器資料，可能被瀏覽器或內嵌頁面擋下。'); },2500);
+  };
+  $('#cal').onclick=()=>{ g0=g; b0=b; };
+  function tick(){
+    room.presence({role:'phone',sx:+clamp((g-g0)/55).toFixed(3),sy:+clamp((b-b0)/55).toFixed(3)}).catch(()=>{});
+    const sp=Math.hypot(g-lg,b-lb); lg=g; lb=b;
+    if(humG){ humG.gain.setTargetAtTime(0.03+Math.min(sp/18,1)*0.12,ac.currentTime,0.05); hum.frequency.setTargetAtTime(82+Math.min(sp,30)*3,ac.currentTime,0.05); }
   }
-  // 揮拍峰值一過（平滑後速度掉到峰值的 85%）就立刻判定，延遲只有幾十毫秒
-  if(vs>trig&&armed){swinging=true;if(vs>peakS)peakS=vs;if(v>peak){peak=v;peakT=t;pO=snap()}if(dps>=SAT)satHit=true}
-  if(swinging&&vs<peakS*.85&&t-riseT>40){
-    if(t-lastHit>400){
-      if(S.fwd&&fwd>-90&&fwd<FWD_MIN)msg('已忽略這次動作：沒有朝前的加速度（可能是引拍）。若揮拍一直被忽略，可關閉「只計朝前的揮拍」。',1);
-      else{lastHit=t;fire(peak,satHit,t)}
-    }
-    swinging=false;armed=false;peak=0;peakS=0;satHit=false;
-  }else if(swinging&&vs<trig*.5){swinging=false;peak=0;peakS=0;satHit=false}
+  function initAudio(){
+    ac=new(window.AudioContext||window.webkitAudioContext)();
+    const o1=ac.createOscillator(),o2=ac.createOscillator(),f=ac.createBiquadFilter();
+    humG=ac.createGain(); humG.gain.value=0.03;
+    o1.type='sawtooth'; o1.frequency.value=82; o2.type='square'; o2.frequency.value=123;
+    f.type='lowpass'; f.frequency.value=500;
+    o1.connect(f); o2.connect(f); f.connect(humG); humG.connect(ac.destination);
+    o1.start(); o2.start(); hum=o1;
+  }
+  function sfx(k){
+    if(!ac)return;
+    const n=ac.createBuffer(1,ac.sampleRate*0.25,ac.sampleRate),d=n.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*(1-i/d.length);
+    const s=ac.createBufferSource(),f=ac.createBiquadFilter(),gn=ac.createGain();
+    s.buffer=n; f.type='bandpass'; f.frequency.value=k==='cut'?1800:300; gn.gain.value=0.4;
+    s.connect(f); f.connect(gn); gn.connect(ac.destination); s.start();
+  }
 }
 
-function fire(p,sat,tf){
-  const kmh=p*3.6,ball=kmh*K[S.sport];
-  last={seg:buf.filter(x=>x[0]>=riseT-120),p,trig:(S.w*S.r)};
-  const pz=pose(),dF=pz&&cal.F?ang(pz.d,cal.F.d)+ang(pz.n,cal.F.n):0,dB=pz&&cal.B?ang(pz.d,cal.B.d)+ang(pz.n,cal.B.n):1;
-  const st=dF<=dB?'F':'B',stz=st==='F'?'正拍':'反拍',spn=pO.fe<-6?'上旋':pO.fe>6?'切球':'平擊';
-  try{navigator.vibrate&&navigator.vibrate(Math.round(Math.min(60,15+kmh/4)))}catch(e){}
-  hist.unshift({kmh,sat});
-  send({t:'swing',kmh:Math.round(kmh),ball:Math.round(ball),sat,st,fe:Math.round(pO.fe),pi:Math.round(pO.pi),ya:Math.round(pO.ya),ago:Math.round(tf-peakT)});
-  if(hist.length>6)hist.pop();
-  if(!S.rally)hit(Math.min(1,kmh/130));
-  const g=sat?'≥':'';
-  $('peak').textContent=g+Math.round(kmh);
-  $('ball').textContent=g+Math.round(ball);
-  $('hist').innerHTML=hist.map(h=>'<span>'+(h.sat?'≥':'')+Math.round(h.kmh)+'</span>').join('');
-  if(sat)msg('這次揮拍超過感測器量程，數字是下限，實際更快。',1);
-  else if(hz&&hz<45)msg('目前取樣率偏低（'+Math.round(hz)+' Hz），快速揮拍的峰值可能被低估。',1);
-  else msg(stz+'・'+spn+'・拍頭 '+Math.round(kmh)+' km/h');
-}
+/* ---------------- 電腦/電視端：遊戲主體 ---------------- */
+function screenMode(){
+  const cv=$('#cv'),c=cv.getContext('2d'),code=String(1000+Math.floor(Math.random()*9000));
+  let W,H,room=null,phoneP=null,mode='menu';
+  let cur={sx:0,sy:0.2},pt={sx:0,sy:0.2},tip={x:0,y:0},sp=0,trail=[];
+  let targets=[],parts=[],score=0,combo=0,lives=3,spawnT=0,elapsed=0;
 
-function hit(a){
-  if(!ac)return;
-  const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
-  o.type='triangle';o.frequency.setValueAtTime(240,t);o.frequency.exponentialRampToValueAtTime(70,t+.12);
-  g.gain.setValueAtTime(.5+.5*a,t);g.gain.exponentialRampToValueAtTime(.001,t+.2);
-  o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.22);
-  const n=ac.createBuffer(1,ac.sampleRate*.05,ac.sampleRate),d=n.getChannelData(0);
-  for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);
-  const s=ac.createBufferSource(),h=ac.createGain();s.buffer=n;h.gain.value=.4+.4*a;s.connect(h).connect(ac.destination);s.start(t);
-}
+  function rs(){ const d=Math.min(devicePixelRatio||1,2); W=innerWidth; H=innerHeight; cv.width=W*d; cv.height=H*d; c.setTransform(d,0,0,d,0,0); }
+  addEventListener('resize',rs); rs();
 
-function css(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim()}
-function plot(c,pts,t0,t1,vmax,trig,mark){
-  const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
-  if(c.width!==w*dpr){c.width=w*dpr;c.height=h*dpr}
-  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);
-  const X=t=>(t-t0)/(t1-t0)*(w-16)+8,Y=v=>h-8-(v/vmax)*(h-20);
-  x.strokeStyle=css('--line');x.setLineDash([4,4]);x.lineWidth=1;
-  x.beginPath();x.moveTo(8,Y(trig));x.lineTo(w-8,Y(trig));x.stroke();x.setLineDash([]);
-  if(pts.length<2)return;
-  x.strokeStyle=css('--ball');x.lineWidth=2.5;x.lineJoin='round';x.beginPath();
-  pts.forEach((p,i)=>i?x.lineTo(X(p[0]),Y(p[1])):x.moveTo(X(p[0]),Y(p[1])));x.stroke();
-  if(mark){let m=pts[0];for(const p of pts)if(p[1]>m[1])m=p;
-    x.fillStyle=css('--ball');x.beginPath();x.arc(X(m[0]),Y(m[1]),5,0,7);x.fill()}
-}
-function frame(){
-  const now=performance.now();
-  $('cur').textContent=on?Math.round(cur*3.6):0;
-  $('bar').style.width=Math.min(100,cur*3.6/150*100)+'%';
-  $('hz').textContent='取樣 '+(hz?Math.round(hz):'--')+' Hz';
-  plot($('live'),buf,now-3000,now,Math.max(25,...buf.map(p=>p[1]))*1.1,(S.w*S.r),false);
-  if(last&&last.seg.length>1){const s=last.seg;plot($('replay'),s,s[0][0],s[s.length-1][0],last.p*1.15,last.trig,true)}
-  else plot($('replay'),[],0,1,30,(S.w*S.r),false);
-  requestAnimationFrame(frame);
-}
-frame();
+  $('#code').textContent=code;
+  const url=location.href.split('#')[0]+'#p'+code;
+  try{ new QRCode($('#qr'),{text:url,width:180,height:180}); }catch(e){ $('#qr').textContent=url; $('#qr').style.color='#000'; }
 
-function vib(q){try{navigator.vibrate&&navigator.vibrate({perfect:[30,40,70],good:[45],ok:[20],fail:[90],miss:[15,40,15]}[q]||[20])}catch(e){}}
-function send(o){try{conn&&conn.open&&conn.send(o)}catch(e){}}
-function cu(s,w){const e=$('cs');e.textContent=s;e.className='status'+(w?' warn':'')}
-function castConnect(){
-  if(conn&&conn.open)return;
-  const code=$('code').value.trim();
-  if(!/^\d{4}$/.test(code)){cu('請輸入電視畫面上的 4 位數代碼。',1);return}
-  if(typeof Peer==='undefined'){cu('連線元件沒有載入，請確認網路。',1);return}
-  cu('連線中⋯');
-  try{peer&&peer.destroy()}catch(e){}
-  peer=new Peer();
-  let ok=false;
-  peer.on('open',()=>{
-    const c=peer.connect('swm-'+code,{reliable:true});
-    c.on('data',d=>{if(d&&d.t==='res')vib(d.q)});
-    c.on('open',()=>{ok=true;conn=c;cu('已連線到電視。');$('cst').textContent='已連線';gate(false);if(!cal.done)wzShow(0);send({t:'sport',sport:S.sport});send({t:'diff',v:S.df})});
-    c.on('close',()=>{if(conn===c){conn=null;$('cst').textContent='未連線';cu('連線已中斷，請重新連線。',1);if(on)stop();gate(true)}});
+  (async()=>{
+    room=await join('saber-'+code);
+    if(!room){ $('#st').textContent='無法即時連線，可先用滑鼠或手指試玩'; return; }
+    room.onPeers(()=>{
+      const p=room.peers().find(x=>!x.isMe&&x.presence&&x.presence.role==='phone');
+      phoneP=p?p.presence:null;
+      const st=$('#st'); st.classList.toggle('ok',!!p);
+      st.textContent=p?'手機已連線 ✓':'手機掃描 QR code，直立握住當光劍';
+    });
+  })();
+
+  addEventListener('pointermove',e=>{
+    if(phoneP)return;
+    pt.sx=clamp((e.clientX/W-0.5)/0.45); pt.sy=clamp((0.45-e.clientY/H)/0.4);
   });
-  peer.on('error',e=>cu(e.type==='peer-unavailable'?'找不到這個代碼，請確認電視畫面上的數字。':'連線失敗（'+e.type+'）。',1));
-  setTimeout(()=>{if(!ok)cu('連線逾時。請確認手機和電視都有網路，再試一次。',1)},12000);
-}
-function onO(e){
-  if(e.alpha==null||e.beta==null||e.gamma==null)return;
-  const D=Math.PI/180,a=e.alpha*D,b=e.beta*D,g=e.gamma*D;
-  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cg=Math.cos(g),sg=Math.sin(g);
-  // 旋轉矩陣 R = Rz(α)·Rx(β)·Ry(γ)，把手機座標轉成世界座標
-  const R=[ca*cg-sa*sb*sg,-sa*cb,ca*sg+sa*sb*cg, sa*cg+ca*sb*sg,ca*cb,sa*sg-ca*sb*cg, -cb*sg,sb,cb*cg];
-  const raw={d:[R[1],R[4],R[7]],n:[R[2],R[5],R[8]]};   // d：手機頂端指向，n：螢幕法線（拍面）
-  const t=performance.now();
-  ori={R,raw,t,d:rel(raw.d),n:rel(raw.n)};
-  obuf.push({t,d:ori.d,n:ori.n});while(obuf.length&&t-obuf[0].t>2500)obuf.shift();
-  if(rec)rec.push({d:ori.d,n:ori.n});
-  aim={y:Math.atan2(ori.d[0],ori.d[1])/D,p:Math.asin(clamp(ori.d[2],-1,1))/D};
-  if(conn&&t-lastAim>40){lastAim=t;send({t:'aim',y:Math.round(aim.y),p:Math.round(aim.p)})}
-  if(t-lastAv>120){lastAv=t;$('av').textContent=(aim.y>=0?'右 ':'左 ')+Math.abs(Math.round(aim.y))+'°　'+(aim.p>=0?'上 ':'下 ')+Math.abs(Math.round(aim.p))+'°'}
-}
-window.addEventListener('deviceorientation',onO);
 
-/* ---- A. 三步快速校準 ---- */
-const WZ=[
-  {k:'校準 1／3',t:'確立正前方',d:'握住手機，頂端指向電視螢幕，再按「確認」。這個方向就是球網正前方 0°。',b:'確認'},
-  {k:'校準 2／3',t:'正拍引拍姿勢',d:'按下後有 3 秒準備時間。請擺出正拍的引拍動作，然後定格不動 1 秒。',b:'開始（3 秒後記錄）'},
-  {k:'校準 3／3',t:'反拍引拍姿勢',d:'同樣地，擺出反拍的引拍動作，定格不動 1 秒。姿勢要和正拍明顯不同。',b:'開始（3 秒後記錄）'}];
-let wzStep=0,wzBusy=false;
-function wzMsg(s,w){const e=$('ws');e.textContent=s;e.className='status'+(w?' warn':'')}
-function wzShow(i){
-  wzStep=i;const s=WZ[i];
-  $('wk').textContent=s.k;$('wt').textContent=s.t;$('wd').textContent=s.d;$('wg').textContent=s.b;$('wb').style.width='0';wzMsg('');
-  $('wz').style.display='flex';document.querySelector('main').inert=true;
+  $('#start').onclick=()=>{
+    mode='play'; score=0; combo=0; lives=3; elapsed=0; spawnT=0.5; targets=[]; parts=[];
+    $('#menu').hidden=true; $('#hud').hidden=false;
+  };
+
+  const base=()=>({x:W/2+cur.sx*W*0.06,y:H*1.02});
+  const tipPos=()=>({x:W/2+cur.sx*W*0.45,y:H*0.45-cur.sy*H*0.4});
+  function segDist(px,py,a,b){
+    const dx=b.x-a.x,dy=b.y-a.y,t=clamp(((px-a.x)*dx+(py-a.y)*dy)/(dx*dx+dy*dy),0,1);
+    return Math.hypot(px-(a.x+t*dx),py-(a.y+t*dy));
+  }
+  const fb=k=>{ if(room)room.emit('hit',{k}).catch(()=>{}); };
+
+  function burst(x,y,col){
+    for(let i=0;i<22;i++){ const a=Math.random()*6.28,v=150+Math.random()*350;
+      parts.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v,life:.6,col}); }
+  }
+
+  function update(dt){
+    if(phoneP){ pt.sx=phoneP.sx||0; pt.sy=phoneP.sy||0; }
+    const k=Math.min(1,dt*18); cur.sx+=(pt.sx-cur.sx)*k; cur.sy+=(pt.sy-cur.sy)*k;
+    const n=tipPos(); sp=sp*0.5+(Math.hypot(n.x-tip.x,n.y-tip.y)/H/Math.max(dt,0.001))*0.5; tip=n;
+    const now=performance.now(); trail.push({x:n.x,y:n.y,t:now,s:sp});
+    while(trail.length&&now-trail[0].t>180)trail.shift();
+    parts.forEach(p=>{p.x+=p.vx*dt;p.y+=p.vy*dt;p.life-=dt;}); parts=parts.filter(p=>p.life>0);
+    if(mode!=='play')return;
+    elapsed+=dt; spawnT-=dt;
+    if(spawnT<=0){
+      spawnT=Math.max(0.5,1.1-elapsed*0.01);
+      targets.push({x:W*(0.2+Math.random()*0.6),y:H*(0.2+Math.random()*0.45),age:0,life:Math.max(1.5,2.4-elapsed*0.012),bomb:Math.random()<0.2});
+    }
+    const R=Math.min(W,H)*0.11, bs=base();
+    for(const t of targets){
+      t.age+=dt; t.r=8+(R-8)*(t.age/t.life);
+      if(t.age/t.life>0.25 && sp>1.2 && segDist(t.x,t.y,bs,tip)<t.r+6){
+        t.dead=true;
+        if(t.bomb){ lives--; combo=0; burst(t.x,t.y,'#ff3b5c'); fb('bomb'); }
+        else{ combo++; score+=10*Math.min(combo,10); burst(t.x,t.y,'#7fd0ff'); fb('cut'); }
+      } else if(t.age>=t.life){
+        t.dead=true;
+        if(!t.bomb){ lives--; combo=0; fb('miss'); }
+      }
+    }
+    targets=targets.filter(t=>!t.dead);
+    $('#sc').textContent='分數 '+score; $('#cb').textContent=combo>1?combo+' 連斬':''; $('#lv').textContent='♥'.repeat(Math.max(lives,0));
+    if(lives<=0){
+      mode='over'; $('#hud').hidden=true; $('#menu').hidden=false;
+      $('#res').textContent='遊戲結束，得分 '+score; $('#start').textContent='再來一次';
+    }
+  }
+
+  function draw(){
+    c.clearRect(0,0,W,H);
+    const g=c.createRadialGradient(W/2,H*0.4,0,W/2,H*0.4,H);
+    g.addColorStop(0,'#10142b'); g.addColorStop(1,'#05060d'); c.fillStyle=g; c.fillRect(0,0,W,H);
+    for(const t of targets){
+      const col=t.bomb?'#ff3b5c':'#3aa0ff', ready=t.age/t.life>0.25;
+      c.save(); c.shadowColor=col; c.shadowBlur=ready?30:10; c.strokeStyle=col; c.lineWidth=4;
+      c.globalAlpha=ready?1:0.45; c.beginPath(); c.arc(t.x,t.y,t.r,0,6.28); c.stroke();
+      c.fillStyle=t.bomb?'rgba(255,59,92,.35)':'rgba(120,200,255,.3)'; c.fill();
+      if(t.bomb){ c.beginPath(); c.moveTo(t.x-t.r*.5,t.y-t.r*.5); c.lineTo(t.x+t.r*.5,t.y+t.r*.5); c.moveTo(t.x+t.r*.5,t.y-t.r*.5); c.lineTo(t.x-t.r*.5,t.y+t.r*.5); c.stroke(); }
+      c.restore();
+    }
+    for(const p of parts){ c.globalAlpha=Math.max(p.life/.6,0); c.fillStyle=p.col; c.fillRect(p.x,p.y,4,4); }
+    c.globalAlpha=1;
+    const now=performance.now();
+    for(let i=1;i<trail.length;i++){
+      const a=trail[i-1],b=trail[i]; c.strokeStyle='rgba(120,200,255,'+(1-(now-b.t)/180)*0.7+')';
+      c.lineWidth=10; c.lineCap='round'; c.beginPath(); c.moveTo(a.x,a.y); c.lineTo(b.x,b.y); c.stroke();
+    }
+    const bs=base();
+    c.save(); c.lineCap='round'; c.shadowColor='#3aa0ff'; c.shadowBlur=40;
+    c.strokeStyle='#3aa0ff'; c.lineWidth=Math.min(W,H)*0.03; c.beginPath(); c.moveTo(bs.x,bs.y); c.lineTo(tip.x,tip.y); c.stroke();
+    c.shadowBlur=0; c.strokeStyle='#fff'; c.lineWidth=Math.min(W,H)*0.012; c.stroke();
+    c.restore();
+  }
+
+  let last=performance.now();
+  (function frame(now){ const dt=Math.min((now-last)/1000,0.05); last=now; update(dt); draw(); requestAnimationFrame(frame); })(last);
 }
-function wzHide(){$('wz').style.display='none';document.querySelector('main').inert=false}
-const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-function beep(f){try{const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f;g.gain.setValueAtTime(.2,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.14)}catch(e){}}
-function poseStats(s){
-  if(s.length<10)return{ok:false,msg:'沒有收到足夠的方向資料，請再試一次。'};
-  const d=[0,0,0],n=[0,0,0];
-  s.forEach(o=>{for(let i=0;i<3;i++){d[i]+=o.d[i];n[i]+=o.n[i]}});
-  const m={d:nrm(d),n:nrm(n)};
-  const spread=Math.max(...s.map(o=>Math.max(ang(o.d,m.d),ang(o.n,m.n))));
-  if(spread>12)return{ok:false,msg:'手不夠穩（晃動 '+Math.round(spread)+'°），請定格不動再試一次。'};
-  if(wzStep===2&&cal.F&&ang(m.d,cal.F.d)+ang(m.n,cal.F.n)<20)return{ok:false,msg:'和正拍姿勢太接近，請擺出明顯不同的反拍引拍。'};
-  return{ok:true,p:m};
-}
-$('wg').onclick=async()=>{
-  if(wzBusy)return;
-  try{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
-  if(!ori||performance.now()-ori.t>1000){wzMsg('沒有收到方向感測器資料。請用 Chrome 開啟，並允許動作與方向感測器。',1);return}
-  wzBusy=true;
-  if(wzStep===0){cal.yaw0=Math.atan2(ori.raw.d[0],ori.raw.d[1]);cal.F=cal.B=null;cal.done=false;beep(880);wzBusy=false;wzShow(1);return}
-  for(let i=3;i>0;i--){wzMsg('準備：'+i);beep(600);await sleep(1000)}
-  wzMsg('定格不動⋯');beep(1000);rec=[];
-  const T0=performance.now();
-  while(performance.now()-T0<1200){$('wb').style.width=((performance.now()-T0)/1200*100)+'%';await sleep(40)}
-  const smp=rec;rec=null;
-  const r=poseStats(smp);
-  wzBusy=false;
-  if(!r.ok){wzMsg(r.msg,1);$('wb').style.width='0';return}
-  $('wb').style.width='100%';beep(1320);
-  if(wzStep===1){cal.F=r.p;wzShow(2)}
-  else{cal.B=r.p;cal.done=true;wzHide();msg('校準完成。按「開始量測」就能揮拍。')}
-};
-$('cal').onclick=()=>{if(conn&&conn.open)wzShow(0);else msg('請先連線到電視或電腦。',1)};
-function gate(show){$('gate').style.display=show?'flex':'none';document.querySelector('main').inert=show}
-$('cc').onclick=castConnect;
-$('code').addEventListener('keydown',e=>{if(e.key==='Enter')castConnect()});
-$('dc').onclick=()=>{const c=conn;conn=null;try{c&&c.close()}catch(e){}$('cst').textContent='未連線';if(on)stop();cu('已中斷連線。');gate(true)};
-gate(true);
-document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>send({t:'mode',m:b.dataset.m}));
-{const q=new URLSearchParams(location.search).get('c');if(q&&/^\d{4}$/.test(q)){$('code').value=q;castConnect()}}
-$('trig').oninput=e=>{S.w=+e.target.value;$('trigv').textContent=S.w+' rad/s'};
-document.querySelectorAll('[data-df]').forEach(b=>b.onclick=()=>{S.df=b.dataset.df;send({t:'diff',v:S.df});document.querySelectorAll('[data-df]').forEach(x=>x.setAttribute('aria-pressed',x===b))});
-$('fwd').onchange=e=>{S.fwd=e.target.checked};
-$('rad').oninput=e=>{S.r=e.target.value/100;$('radv').textContent=e.target.value+' cm'};
-$('rally').onchange=e=>{S.rally=e.target.checked};
-document.querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>{
-  S.sport=b.dataset.sp;send({t:'sport',sport:S.sport});
-  document.querySelectorAll('[data-sp]').forEach(x=>x.setAttribute('aria-pressed',x===b));
-});
+})();
 </script>
 </body>
 </html>
